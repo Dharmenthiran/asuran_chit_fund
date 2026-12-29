@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -251,16 +251,20 @@ def confirm_schedule_import(
     db.add(fund)
     db.flush()
 
-    for row in body.installments:
-        db.add(
-            FundInstallment(
-                fund_id=fund.id,
-                month_number=row.month_number,
-                due_date=row.due_date,
-                installment_amount=row.installment_amount,
-                discount_amount=row.discount_amount,
-                prize_amount=row.prize_amount,
-            )
+    if body.installments:
+        db.execute(
+            insert(FundInstallment),
+            [
+                {
+                    "fund_id": fund.id,
+                    "month_number": row.month_number,
+                    "due_date": row.due_date,
+                    "installment_amount": row.installment_amount,
+                    "discount_amount": row.discount_amount,
+                    "prize_amount": row.prize_amount,
+                }
+                for row in body.installments
+            ],
         )
 
     doc = db.get(SourceDocument, batch.source_document_id)

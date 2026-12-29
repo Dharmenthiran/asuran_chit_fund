@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -231,13 +231,18 @@ def create_fund(
     db: Annotated[Session, Depends(get_db)],
 ):
     code = body.fund_code.strip().upper()
-    if db.scalar(select(ChitFund).where(ChitFund.fund_code == code)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Fund code '{code}' already exists.",
-        )
     name_clean = body.name.strip()
-    if db.scalar(select(ChitFund).where(func.lower(ChitFund.name) == name_clean.lower())):
+    dup = db.scalar(
+        select(ChitFund).where(
+            or_(ChitFund.fund_code == code, func.lower(ChitFund.name) == name_clean.lower())
+        )
+    )
+    if dup:
+        if dup.fund_code == code:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Fund code '{code}' already exists.",
+            )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Fund name '{name_clean}' already exists.",
@@ -246,7 +251,7 @@ def create_fund(
 
     fund = ChitFund(
         fund_code=code,
-        name=body.name.strip(),
+        name=name_clean,
         total_value=body.total_value,
         member_limit=body.member_limit,
         duration_months=body.duration_months,
@@ -257,16 +262,20 @@ def create_fund(
     db.add(fund)
     db.flush()
 
-    for row in body.installments:
-        db.add(
-            FundInstallment(
-                fund_id=fund.id,
-                month_number=row.month_number,
-                due_date=row.due_date,
-                installment_amount=row.installment_amount,
-                discount_amount=row.discount_amount,
-                prize_amount=row.prize_amount,
-            )
+    if body.installments:
+        db.execute(
+            insert(FundInstallment),
+            [
+                {
+                    "fund_id": fund.id,
+                    "month_number": row.month_number,
+                    "due_date": row.due_date,
+                    "installment_amount": row.installment_amount,
+                    "discount_amount": row.discount_amount,
+                    "prize_amount": row.prize_amount,
+                }
+                for row in body.installments
+            ],
         )
 
     record_audit(
@@ -285,8 +294,20 @@ def create_fund(
         },
     )
     db.commit()
-    db.refresh(fund)
-    return _fund_to_out(db, fund)
+    return ChitFundOut(
+        id=fund.id,
+        fund_code=fund.fund_code,
+        name=fund.name,
+        total_value=fund.total_value,
+        member_limit=fund.member_limit,
+        duration_months=fund.duration_months,
+        start_date=fund.start_date,
+        status=fund.status,
+        description=fund.description,
+        created_at=fund.created_at,
+        updated_at=fund.updated_at,
+        assigned_member_count=0,
+    )
 
 
 @router.delete("/funds/{fund_id}")
@@ -316,7 +337,9 @@ def delete_fund(
         entity_id=fund.id,
         before_data={"fund_code": fund.fund_code, "name": fund.name, "status": fund.status},
     )
-    db.delete(fund)
+    db.execute(delete(FundInstallment).where(FundInstallment.fund_id == fund_id))
+    db.execute(delete(FundMember).where(FundMember.fund_id == fund_id))
+    db.execute(delete(ChitFund).where(ChitFund.id == fund_id))
     db.commit()
     return {"message": f"Chit fund '{fund.fund_code}' deleted."}
 
@@ -475,7 +498,9 @@ def delete_fund(
         entity_id=fund.id,
         before_data={"fund_code": fund.fund_code, "name": fund.name, "status": fund.status},
     )
-    db.delete(fund)
+    db.execute(delete(FundInstallment).where(FundInstallment.fund_id == fund_id))
+    db.execute(delete(FundMember).where(FundMember.fund_id == fund_id))
+    db.execute(delete(ChitFund).where(ChitFund.id == fund_id))
     db.commit()
     return {"message": f"Chit fund '{fund.fund_code}' deleted."}
 
