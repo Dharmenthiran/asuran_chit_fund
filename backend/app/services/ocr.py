@@ -84,9 +84,116 @@ def _format_asuran_code_and_name(val_int: int, duration_months: int) -> tuple[st
 
 def _clean_number(token: str) -> str | None:
     cleaned = token.replace(",", "").replace(" ", "").strip()
+    # OCR on lower-res images often reads thousands commas as dots (e.g. "2.500" -> "2500", "19.600" -> "19600")
+    if re.fullmatch(r"\d+(?:\.\d{3})+", cleaned):
+        cleaned = cleaned.replace(".", "")
     if re.fullmatch(r"\d+(?:\.\d{1,2})?", cleaned):
         return cleaned
     return None
+
+
+def _parse_rapidocr_table(
+    body_items: list[dict[str, Any]],
+    table_w: float,
+    img_h: float,
+    *,
+    x_offset: float = 0.0,
+    header_total_value: str | None = None,
+    header_duration: int | None = None,
+) -> dict[str, Any]:
+    y_tol = max(12.0, img_h * 0.018)
+    sorted_items = sorted(body_items, key=lambda i: i["y_center"])
+
+    rows_grouped: list[list[dict[str, Any]]] = []
+    for it in sorted_items:
+        if not rows_grouped or abs(it["y_center"] - rows_grouped[-1][0]["y_center"]) > y_tol:
+            rows_grouped.append([it])
+        else:
+            rows_grouped[-1].append(it)
+
+    candidate_rows: list[dict[str, Any]] = []
+    for grp in rows_grouped:
+        grp.sort(key=lambda i: i["x_left"])
+        month_val: int | None = None
+        inst_val: str | None = None
+        disc_val: str | None = None
+        prize_val: str | None = None
+
+        for cell in grp:
+            num_str = _clean_number(cell["text"])
+            if not num_str:
+                continue
+            rel_x = (cell["x_center"] - x_offset) / table_w
+            val = int(float(num_str))
+            if rel_x < 0.18 and 1 <= val <= 240:
+                month_val = val
+            elif 0.18 <= rel_x < 0.46 and val >= 500:
+                inst_val = num_str
+            elif 0.46 <= rel_x < 0.67:
+                disc_val = num_str
+            elif rel_x >= 0.67 and val >= 1000:
+                prize_val = num_str
+
+        if inst_val is not None and (month_val is not None or disc_val is not None or prize_val is not None):
+            candidate_rows.append(
+                {
+                    "month_number": month_val,
+                    "installment_amount": inst_val,
+                    "discount_amount": disc_val,
+                    "prize_amount": prize_val,
+                    "due_date": None,
+                    "uncertain": False,
+                }
+            )
+
+    if len(candidate_rows) >= 3:
+        inst_nums = [float(r["installment_amount"]) for r in candidate_rows]
+        med = statistics.median(inst_nums)
+        while candidate_rows and (
+            float(candidate_rows[0]["installment_amount"]) > med * 2.2
+            or float(candidate_rows[0]["installment_amount"]) < med * 0.45
+        ):
+            candidate_rows.pop(0)
+        while candidate_rows and float(candidate_rows[-1]["installment_amount"]) > med * 2.2:
+            candidate_rows.pop()
+
+    for idx, row in enumerate(candidate_rows, start=1):
+        row["month_number"] = idx
+
+    total_value = header_total_value
+    if candidate_rows and candidate_rows[-1].get("prize_amount"):
+        last_prize = candidate_rows[-1]["prize_amount"]
+        if total_value is None or float(last_prize) > float(total_value):
+            total_value = last_prize
+
+    duration_months = len(candidate_rows) if candidate_rows else header_duration
+
+    suggested_code = None
+    suggested_name = None
+    if total_value and duration_months:
+        val_int = int(float(total_value))
+        suggested_code, suggested_name = _format_asuran_code_and_name(val_int, duration_months)
+
+    warnings = [
+        "Verify every extracted value against the source image before confirming."
+    ]
+    if duration_months and len(candidate_rows) != duration_months:
+        warnings.append(
+            f"Extracted {len(candidate_rows)} row(s) but detected duration {duration_months} months. Please review."
+        )
+
+    return {
+        "ocr_available": True,
+        "engine": "rapidocr",
+        "fund_code": suggested_code,
+        "name": suggested_name,
+        "total_value": total_value,
+        "member_limit": duration_months,
+        "duration_months": duration_months,
+        "start_date": None,
+        "installments": candidate_rows,
+        "warnings": warnings,
+    }
 
 
 def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
@@ -116,7 +223,6 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
     if not result:
         return None
 
-    # Parse bounding boxes
     items: list[dict[str, Any]] = []
     for box, text, conf in result:
         xs = [p[0] for p in box]
@@ -134,7 +240,6 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
             }
         )
 
-    # 1. Header extraction (top 22% of image) — only accept comma-formatted amounts for total_value
     header_items = [it for it in items if it["y_center"] < img_h * 0.22]
     total_value: str | None = None
     duration_months: int | None = None
@@ -144,7 +249,6 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
         digits_only = re.sub(r"\D", "", txt)
         if len(digits_only) >= 9 and not ("," in txt and len(digits_only) <= 8):
             continue
-        # Comma-formatted currency in header (e.g. 50,000 or 6,00,000 or 12,00,000)
         for m in re.findall(r"\d{1,3}(?:,\d{2,3})+", txt):
             num_str = _clean_number(m)
             if not num_str:
@@ -153,113 +257,54 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
             if 10000 <= val <= 100_000_000:
                 if total_value is None or val > int(float(total_value)):
                     total_value = num_str
-        # Standalone 2-digit duration in right half of header (e.g. 10, 12, 15, 16, 24)
         if it["x_center"] > img_w * 0.55:
             for m in re.findall(r"\b(\d{1,2})\b", txt):
                 val = int(m)
                 if 6 <= val <= 60:
                     duration_months = val
 
-    # 2. Table body items: skip Tamil/letter column headers by requiring pure numeric tokens
     body_items = [it for it in items if it["y_center"] >= img_h * 0.18]
-    y_tol = max(12.0, img_h * 0.018)
-    body_items.sort(key=lambda i: i["y_center"])
 
-    rows_grouped: list[list[dict[str, Any]]] = []
-    for it in body_items:
-        if not rows_grouped or abs(it["y_center"] - rows_grouped[-1][0]["y_center"]) > y_tol:
-            rows_grouped.append([it])
-        else:
-            rows_grouped[-1].append(it)
-
-    candidate_rows: list[dict[str, Any]] = []
-    for grp in rows_grouped:
-        grp.sort(key=lambda i: i["x_left"])
-        month_val: int | None = None
-        inst_val: str | None = None
-        disc_val: str | None = None
-        prize_val: str | None = None
-
-        for cell in grp:
-            # Only accept clean numeric cells (reject Tamil text misread with letters)
-            num_str = _clean_number(cell["text"])
-            if not num_str:
-                continue
-            rel_x = cell["x_center"] / img_w
-            val = int(float(num_str))
-            if rel_x < 0.16 and 1 <= val <= 240:
-                month_val = val
-            elif 0.16 <= rel_x < 0.44 and val >= 500:
-                inst_val = num_str
-            elif 0.44 <= rel_x < 0.65:
-                disc_val = num_str
-            elif rel_x >= 0.65 and val >= 1000:
-                prize_val = num_str
-
-        # A valid schedule row has an installment amount and either a month number, discount, or prize
-        if inst_val is not None and (month_val is not None or disc_val is not None or prize_val is not None):
-            candidate_rows.append(
-                {
-                    "month_number": month_val,
-                    "installment_amount": inst_val,
-                    "discount_amount": disc_val,
-                    "prize_amount": prize_val,
-                    "due_date": None,
-                    "uncertain": False,
-                }
-            )
-
-    # Filter out header misreads at top (too high, or way below median like 566) and footer "Total" row at bottom
-    if len(candidate_rows) >= 3:
-        inst_nums = [float(r["installment_amount"]) for r in candidate_rows]
-        med = statistics.median(inst_nums)
-        while candidate_rows and (
-            float(candidate_rows[0]["installment_amount"]) > med * 2.2
-            or float(candidate_rows[0]["installment_amount"]) < med * 0.45
-        ):
-            candidate_rows.pop(0)
-        while candidate_rows and float(candidate_rows[-1]["installment_amount"]) > med * 2.2:
-            candidate_rows.pop()
-
-    # Assign sequential month numbers if OCR missed isolated single digits (1..9)
-    for idx, row in enumerate(candidate_rows, start=1):
-        row["month_number"] = idx
-
-    # Last row's prize/payout equals total chit value on printed schedule cards
-    if candidate_rows and candidate_rows[-1].get("prize_amount"):
-        last_prize = candidate_rows[-1]["prize_amount"]
-        if total_value is None or float(last_prize) > float(total_value):
-            total_value = last_prize
-
-    if candidate_rows:
-        duration_months = len(candidate_rows)
-
-    suggested_code = None
-    suggested_name = None
-    if total_value and duration_months:
-        val_int = int(float(total_value))
-        suggested_code, suggested_name = _format_asuran_code_and_name(val_int, duration_months)
-
-    warnings = [
-        "Verify every extracted value against the source image before confirming."
+    left_months = [
+        it for it in body_items
+        if (it["x_center"] / img_w) < 0.18
+        and (_clean_number(it["text"]) or "").isdigit()
+        and 1 <= int(float(_clean_number(it["text"]) or "0")) <= 24
     ]
-    if duration_months and len(candidate_rows) != duration_months:
-        warnings.append(
-            f"Extracted {len(candidate_rows)} row(s) but detected duration {duration_months} months. Please review."
-        )
+    right_months = [
+        it for it in body_items
+        if 0.50 <= (it["x_center"] / img_w) <= 0.65
+        and (_clean_number(it["text"]) or "").isdigit()
+        and 1 <= int(float(_clean_number(it["text"]) or "0")) <= 24
+    ]
 
-    return {
-        "ocr_available": True,
-        "engine": "rapidocr",
-        "fund_code": suggested_code,
-        "name": suggested_name,
-        "total_value": total_value,
-        "member_limit": duration_months,
-        "duration_months": duration_months,
-        "start_date": None,
-        "installments": candidate_rows,
-        "warnings": warnings,
-    }
+    if len(left_months) >= 3 and len(right_months) >= 3:
+        mid_x = img_w * 0.50
+        left_items = [it for it in body_items if it["x_center"] < mid_x]
+        right_items = [it for it in body_items if it["x_center"] >= mid_x]
+        left_fund = _parse_rapidocr_table(
+            left_items, mid_x, img_h, x_offset=0.0, header_duration=duration_months
+        )
+        right_fund = _parse_rapidocr_table(
+            right_items, img_w - mid_x, img_h, x_offset=mid_x, header_duration=duration_months
+        )
+        if len(left_fund["installments"]) >= 3 and len(right_fund["installments"]) >= 3:
+            return {
+                **left_fund,
+                "funds": [left_fund, right_fund],
+                "warnings": [
+                    f"Detected 2 side-by-side funds ({left_fund.get('fund_code') or 'Fund 1'} and {right_fund.get('fund_code') or 'Fund 2'}). Review and save each fund."
+                ],
+            }
+
+    return _parse_rapidocr_table(
+        body_items,
+        img_w,
+        img_h,
+        x_offset=0.0,
+        header_total_value=total_value,
+        header_duration=duration_months,
+    )
 
 
 def parse_schedule_text(raw_text: str) -> dict[str, Any]:

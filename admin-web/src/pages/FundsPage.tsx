@@ -77,6 +77,10 @@ export function FundsPage({ token }: { token: string }) {
 
   // Photo import review
   const [importBatch, setImportBatch] = useState<any>(null);
+  const [extractedFunds, setExtractedFunds] = useState<any[]>([]);
+  const [activeFundIdx, setActiveFundIdx] = useState(0);
+  const [savedFundIndices, setSavedFundIndices] = useState<number[]>([]);
+  const [batchConfirmed, setBatchConfirmed] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string>('');
 
@@ -138,10 +142,47 @@ export function FundsPage({ token }: { token: string }) {
     }
   };
 
+  const applyExtractedFund = (fundObj: any) => {
+    const extractedRows = Array.isArray(fundObj?.installments) ? fundObj.installments : [];
+    const mappedRows: Installment[] = extractedRows.map((r: any) => ({
+      month_number: r.month_number,
+      due_date: r.due_date ?? null,
+      installment_amount: String(r.installment_amount ?? ''),
+      discount_amount: r.discount_amount ? String(r.discount_amount) : null,
+      prize_amount: r.prize_amount ? String(r.prize_amount) : null,
+    }));
+    setFundCode(fundObj?.fund_code ?? '');
+    setName(fundObj?.name ?? '');
+    setTotalValue(fundObj?.total_value ?? '');
+    const detectedDuration = fundObj?.duration_months || (mappedRows.length > 0 ? mappedRows.length : '');
+    setDurationMonths(detectedDuration ? String(detectedDuration) : '');
+    setRows(mappedRows);
+  };
+
+  const switchExtractedFund = (nextIdx: number) => {
+    if (nextIdx === activeFundIdx) return;
+    const updated = [...extractedFunds];
+    updated[activeFundIdx] = {
+      ...updated[activeFundIdx],
+      fund_code: fundCode,
+      name,
+      total_value: totalValue,
+      duration_months: Number(durationMonths) || rows.length || null,
+      installments: rows,
+    };
+    setExtractedFunds(updated);
+    setActiveFundIdx(nextIdx);
+    applyExtractedFund(updated[nextIdx]);
+  };
+
   const handleUploadSchedulePhoto = async (file: File) => {
     setError('');
     setMsg('');
     setImportBatch(null);
+    setExtractedFunds([]);
+    setActiveFundIdx(0);
+    setSavedFundIndices([]);
+    setBatchConfirmed(false);
     setPreviewUrl('');
     resetFundForm([]);
     setUploadingPhoto(true);
@@ -157,20 +198,10 @@ export function FundsPage({ token }: { token: string }) {
       const url = await fetchPrivateImageUrl(batch.source_document_id, token);
       setPreviewUrl(url);
       const ex = batch.extracted_data || {};
-      const extractedRows = Array.isArray(ex.installments) ? ex.installments : [];
-      const mappedRows: Installment[] = extractedRows.map((r: any) => ({
-        month_number: r.month_number,
-        due_date: r.due_date ?? null,
-        installment_amount: String(r.installment_amount ?? ''),
-        discount_amount: r.discount_amount ? String(r.discount_amount) : null,
-        prize_amount: r.prize_amount ? String(r.prize_amount) : null,
-      }));
-      setFundCode(ex.fund_code ?? '');
-      setName(ex.name ?? '');
-      setTotalValue(ex.total_value ?? '');
-      const detectedDuration = ex.duration_months || (mappedRows.length > 0 ? mappedRows.length : '');
-      setDurationMonths(detectedDuration ? String(detectedDuration) : '');
-      setRows(mappedRows);
+      const fundList = Array.isArray(ex.funds) && ex.funds.length > 0 ? ex.funds : [ex];
+      setExtractedFunds(fundList);
+      setActiveFundIdx(0);
+      applyExtractedFund(fundList[0]);
     } catch (err: any) {
       setError(err.message || 'Failed to upload or scan schedule photo.');
     } finally {
@@ -185,29 +216,54 @@ export function FundsPage({ token }: { token: string }) {
     setMsg('');
     try {
       const effectiveDuration = Math.max(1, Number(durationMonths) || rows.length || 1);
-      await apiFetch(`/admin/imports/${importBatch.id}/confirm-schedule`, token, {
-        method: 'POST',
-        body: JSON.stringify({
-          fund_code: fundCode,
-          name,
-          total_value: totalValue,
-          member_limit: effectiveDuration,
-          duration_months: effectiveDuration,
-          start_date: startDate,
-          status: 'ACTIVE',
-          installments: rows.map((r) => ({
-            month_number: Number(r.month_number),
-            due_date: r.due_date || null,
-            installment_amount: r.installment_amount,
-            discount_amount: r.discount_amount || null,
-            prize_amount: r.prize_amount || null,
-          })),
-        }),
-      });
-      setMsg('Schedule confirmed and fund created.');
-      setImportBatch(null);
-      setMode('list');
+      const payload = {
+        fund_code: fundCode,
+        name,
+        total_value: totalValue,
+        member_limit: effectiveDuration,
+        duration_months: effectiveDuration,
+        start_date: startDate,
+        status: 'ACTIVE',
+        installments: rows.map((r) => ({
+          month_number: Number(r.month_number),
+          due_date: r.due_date || null,
+          installment_amount: r.installment_amount,
+          discount_amount: r.discount_amount || null,
+          prize_amount: r.prize_amount || null,
+        })),
+      };
+      if (!batchConfirmed) {
+        await apiFetch(`/admin/imports/${importBatch.id}/confirm-schedule`, token, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setBatchConfirmed(true);
+      } else {
+        await apiFetch('/admin/funds', token, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, description: null }),
+        });
+      }
+
+      const nextSaved = savedFundIndices.includes(activeFundIdx)
+        ? savedFundIndices
+        : [...savedFundIndices, activeFundIdx];
+      setSavedFundIndices(nextSaved);
       load();
+
+      if (extractedFunds.length > 1 && nextSaved.length < extractedFunds.length) {
+        const nextUnsaved = extractedFunds.findIndex((_, i) => !nextSaved.includes(i));
+        setMsg(`Saved ${fundCode}. Now review & save the next fund.`);
+        if (nextUnsaved !== -1) {
+          switchExtractedFund(nextUnsaved);
+        }
+        return;
+      }
+
+      setMsg(extractedFunds.length > 1 ? 'All funds from schedule photo created.' : 'Schedule confirmed and fund created.');
+      setImportBatch(null);
+      setExtractedFunds([]);
+      setMode('list');
     } catch (err: any) {
       setError(err.message);
     }
@@ -473,6 +529,21 @@ export function FundsPage({ token }: { token: string }) {
               </div>
               <form onSubmit={handleConfirmScheduleImport}>
                 <h4>Verify & Confirm Fund Details</h4>
+                {extractedFunds.length > 1 && (
+                  <div className="row-gap" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+                    {extractedFunds.map((ef, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`btn ${activeFundIdx === idx ? 'btn-primary' : ''}`}
+                        onClick={() => switchExtractedFund(idx)}
+                      >
+                        Fund {idx + 1}: {ef.fund_code || `Table ${idx + 1}`}
+                        {savedFundIndices.includes(idx) ? ' ✓' : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {funds.some(
                   (f) =>
                     f.fund_code.toUpperCase() === fundCode.trim().toUpperCase() ||
