@@ -335,25 +335,6 @@ def list_backups(
     ]
 
 
-@router.get("/backups/{backup_id}")
-def get_backup_snapshot(
-    backup_id: int,
-    admin: Annotated[User, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
-):
-    snap = db.get(BackupSnapshot, backup_id)
-    if snap is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup snapshot not found.")
-    return {
-        "id": snap.id,
-        "backup_name": snap.backup_name,
-        "snapshot_type": snap.snapshot_type,
-        "record_count": snap.record_count,
-        "created_at": snap.created_at.isoformat(),
-        "snapshot_data": snap.snapshot_data,
-    }
-
-
 @router.post("/backups/create")
 def create_backup(
     admin: Annotated[User, Depends(require_admin)],
@@ -599,4 +580,23 @@ def export_history_archive_zip(
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename=asuran_history_archive_{ts}.zip"},
     )
+
+
+@router.get("/backups/{backup_id}")
+def get_backup_snapshot(
+    backup_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    snap = db.get(BackupSnapshot, backup_id)
+    if snap is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup snapshot not found.")
+    return {
+        "id": snap.id,
+        "backup_name": snap.backup_name,
+        "snapshot_type": snap.snapshot_type,
+        "record_count": snap.record_count,
+        "created_at": snap.created_at.isoformat(),
+        "snapshot_data": snap.snapshot_data,
+    }
 
