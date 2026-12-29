@@ -5,7 +5,7 @@ export function getApiBase(): string {
   if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
     return '/api';
   }
-  return 'https://asuran-chit-fund.onrender.com';
+  return 'https://asuran-chit-fund-1.onrender.com';
 }
 
 export const API_BASE = getApiBase();
