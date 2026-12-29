@@ -22,6 +22,7 @@ from app.database import get_db
 from app.deps import require_admin
 from app.models import (
     AuditLog,
+    BackupSnapshot,
     ChitFund,
     CollectionMember,
     CollectionPayment,
@@ -237,17 +238,120 @@ def list_audit_logs(
     ]
 
 
+def _build_snapshot_payload(db: Session) -> tuple[dict, int]:
+    payments = db.scalars(select(Payment).order_by(Payment.id)).all()
+    col_payments = db.scalars(select(CollectionPayment).order_by(CollectionPayment.id)).all()
+    audit_logs = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(500)).all()
+    imports = db.scalars(select(ImportBatch).order_by(ImportBatch.id)).all()
+
+    payload = {
+        "payments": [
+            {
+                "id": p.id,
+                "receipt_number": p.receipt_number,
+                "fund_id": p.fund_id,
+                "member_id": p.member_id,
+                "installment_id": p.installment_id,
+                "payment_date": p.payment_date.isoformat(),
+                "amount": str(p.amount),
+                "payment_method": p.payment_method,
+                "status": p.status,
+                "notes": p.notes,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in payments
+        ],
+        "collection_payments": [
+            {
+                "id": p.id,
+                "receipt_number": p.receipt_number,
+                "collection_member_id": p.collection_member_id,
+                "payment_date": p.payment_date.isoformat(),
+                "amount": str(p.amount),
+                "payment_method": p.payment_method,
+                "status": p.status,
+                "notes": p.notes,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in col_payments
+        ],
+        "audit_logs": [
+            {
+                "id": a.id,
+                "actor_user_id": a.actor_user_id,
+                "action": a.action,
+                "entity_type": a.entity_type,
+                "entity_id": a.entity_id,
+                "created_at": a.created_at.isoformat(),
+            }
+            for a in audit_logs
+        ],
+        "import_batches": [
+            {
+                "id": b.id,
+                "batch_type": b.batch_type,
+                "status": b.status,
+                "created_at": b.created_at.isoformat(),
+            }
+            for b in imports
+        ],
+    }
+    total_records = len(payments) + len(col_payments) + len(audit_logs)
+    return payload, total_records
+
+
 @router.get("/backups")
-def list_backups(admin: Annotated[User, Depends(require_admin)]):
-    files = sorted(settings.BACKUPS_DIR.glob("backup_*.zip"), reverse=True)
+def list_backups(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    # Ensure an automatic daily snapshot exists for today in the database
+    now = datetime.now(timezone.utc)
+    today_prefix = f"Auto Backup {now.strftime('%Y-%m-%d')}"
+    existing_today = db.scalar(
+        select(BackupSnapshot).where(BackupSnapshot.backup_name.like(f"{today_prefix}%"))
+    )
+    if existing_today is None:
+        payload, total_records = _build_snapshot_payload(db)
+        snap = BackupSnapshot(
+            backup_name=f"Auto Backup {now.strftime('%Y-%m-%d %H:%M UTC')}",
+            snapshot_type="AUTO",
+            record_count=total_records,
+            snapshot_data=payload,
+        )
+        db.add(snap)
+        db.commit()
+
+    snaps = db.scalars(select(BackupSnapshot).order_by(BackupSnapshot.created_at.desc())).all()
     return [
         {
-            "filename": f.name,
-            "size_bytes": f.stat().st_size,
-            "created_at": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat(),
+            "id": s.id,
+            "backup_name": s.backup_name,
+            "snapshot_type": s.snapshot_type,
+            "record_count": s.record_count,
+            "created_at": s.created_at.isoformat(),
         }
-        for f in files
+        for s in snaps
     ]
+
+
+@router.get("/backups/{backup_id}")
+def get_backup_snapshot(
+    backup_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    snap = db.get(BackupSnapshot, backup_id)
+    if snap is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup snapshot not found.")
+    return {
+        "id": snap.id,
+        "backup_name": snap.backup_name,
+        "snapshot_type": snap.snapshot_type,
+        "record_count": snap.record_count,
+        "created_at": snap.created_at.isoformat(),
+        "snapshot_data": snap.snapshot_data,
+    }
 
 
 @router.post("/backups/create")

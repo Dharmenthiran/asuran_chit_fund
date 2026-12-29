@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import JSZip from 'jszip';
 import { apiFetch, formatINR, getApiBase } from '../api';
 import { ChitFund } from '../types';
+
+interface BackupSummary {
+  id: number;
+  backup_name: string;
+  snapshot_type: string;
+  record_count: number;
+  created_at: string;
+}
 
 export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [funds, setFunds] = useState<ChitFund[]>([]);
@@ -9,7 +16,7 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [fundReport, setFundReport] = useState<any>(null);
   const [daily, setDaily] = useState<Array<{ payment_date: string; transaction_count: number; total_amount: string }>>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [backups, setBackups] = useState<Array<{ filename: string; size_bytes: number; created_at: string }>>([]);
+  const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [storage, setStorage] = useState<{
     used_mb: number;
     limit_mb: number;
@@ -20,9 +27,10 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
-  // Client-side read-only Backup ZIP inspector (never touches live DB)
-  const [archivePreview, setArchivePreview] = useState<{
-    filename: string;
+  // Applied Backup (Read-only check; live operations continue writing to Live DB)
+  const [appliedBackup, setAppliedBackup] = useState<{
+    id: number;
+    backup_name: string;
     payments: any[];
     collection_payments: any[];
     audit_logs: any[];
@@ -36,7 +44,7 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
         apiFetch<ChitFund[]>('/admin/funds', token),
         apiFetch<any[]>('/admin/reports/daily-collections', token),
         apiFetch<any[]>('/admin/audit-logs?limit=50', token),
-        apiFetch<any[]>('/admin/backups', token),
+        apiFetch<BackupSummary[]>('/admin/backups', token),
         apiFetch<any>('/admin/backups/storage-usage', token),
       ]);
       setFunds(f);
@@ -77,80 +85,21 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
     URL.revokeObjectURL(url);
   };
 
-  const downloadHistoryArchive = async () => {
-    setError('');
-    setMsg('');
-    const res = await fetch(`${getApiBase()}/admin/backups/export-history-archive`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      setError('Failed to export history archive.');
-      return;
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `asuran_history_archive_${new Date().toISOString().slice(0, 10)}.zip`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setMsg('Historical archive downloaded. Save it to Google Drive (asuranchitfund@gmail.com) for off-site backup.');
-  };
-
-  const handleInspectArchiveZip = async (file: File) => {
+  const handleApplyBackup = async (b: BackupSummary) => {
     setError('');
     setMsg('');
     try {
-      const zip = await JSZip.loadAsync(file);
-      const readJson = async (name: string) => {
-        const entry = zip.file(name);
-        if (!entry) return [];
-        const txt = await entry.async('string');
-        return JSON.parse(txt);
-      };
-      const [p, cp, al] = await Promise.all([
-        readJson('payments.json'),
-        readJson('collection_payments.json'),
-        readJson('audit_logs.json'),
-      ]);
-      setArchivePreview({
-        filename: file.name,
-        payments: p,
-        collection_payments: cp,
-        audit_logs: al,
+      const res = await apiFetch<any>(`/admin/backups/${b.id}`, token);
+      setAppliedBackup({
+        id: res.id,
+        backup_name: res.backup_name,
+        payments: res.snapshot_data?.payments ?? [],
+        collection_payments: res.snapshot_data?.collection_payments ?? [],
+        audit_logs: res.snapshot_data?.audit_logs ?? [],
       });
       setArchiveTab('payments');
       setArchiveSearch('');
-      setMsg(`Loaded backup archive '${file.name}' in read-only preview. Live database is untouched.`);
-    } catch {
-      setError('Invalid backup ZIP file. Please select an archive exported from this page.');
-    }
-  };
-
-  const createBackup = async () => {
-    setError('');
-    setMsg('');
-    try {
-      const res = await apiFetch<{ filename: string; message: string }>('/admin/backups/create', token, {
-        method: 'POST',
-      });
-      setMsg(`${res.message} (${res.filename})`);
-      loadAll();
-    } catch (e: any) {
-      setError(e.message);
-    }
-  };
-
-  const verifyBackup = async (filename: string) => {
-    setError('');
-    setMsg('');
-    try {
-      const res = await apiFetch<{ message: string; restored_tables_count: number }>(
-        `/admin/backups/verify?filename=${encodeURIComponent(filename)}`,
-        token,
-        { method: 'POST' },
-      );
-      setMsg(`${res.message} (${res.restored_tables_count} tables checked)`);
+      setMsg(`Applied backup '${b.backup_name}' for checking. Live database remains active for all new entries.`);
     } catch (e: any) {
       setError(e.message);
     }
@@ -233,62 +182,44 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
       </div>
 
       <div className="card">
-        <div className="row-between" style={{ marginBottom: 10 }}>
+        <div className="row-between" style={{ marginBottom: 12 }}>
           <div>
-            <h3 style={{ margin: 0 }}>Database Storage & Off-Site Backup</h3>
+            <h3 style={{ margin: 0 }}>Automatic Backups</h3>
             {storage && (
               <div style={{ fontSize: 13, color: storage.near_limit ? 'var(--danger)' : 'var(--muted)', marginTop: 4 }}>
-                Used: <strong>{storage.used_mb} MB</strong> / {storage.limit_mb} MB ({storage.percent_used}%)
-                {' · '}Members: {storage.table_counts.members} · Funds: {storage.table_counts.chit_funds} · Payments: {storage.table_counts.payments} · Collection Payments: {storage.table_counts.collection_payments} · Audit Logs: {storage.table_counts.audit_logs}
+                DB Storage: <strong>{storage.used_mb} MB</strong> / {storage.limit_mb} MB ({storage.percent_used}%)
+                {' · '}Members: {storage.table_counts.members} · Funds: {storage.table_counts.chit_funds} · Payments: {storage.table_counts.payments}
               </div>
             )}
           </div>
-          <div className="row-gap">
-            <button className="btn" onClick={downloadHistoryArchive}>
-              Download History Archive (for Gmail / Drive)
-            </button>
-            <button className="btn btn-primary" onClick={createBackup}>Create Backup Snapshot</button>
-          </div>
-        </div>
-        <div className="row-between" style={{ marginBottom: 14, padding: '10px 12px', background: '#f8fafc', borderRadius: 8, border: '1px solid var(--border)' }}>
-          <div className="row-gap">
-            <strong style={{ fontSize: 13 }}>Inspect Old Backup Archive (.zip):</strong>
-            <input
-              type="file"
-              accept=".zip"
-              style={{ maxWidth: 260 }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleInspectArchiveZip(f);
-                e.target.value = '';
-              }}
-            />
-          </div>
-          {archivePreview && (
+          {appliedBackup && (
             <button
               className="btn btn-danger"
               onClick={() => {
-                setArchivePreview(null);
+                setAppliedBackup(null);
                 setArchiveSearch('');
-                setMsg('Cleared archive preview. Now viewing live database.');
+                setMsg('Cleared applied backup. Live database is unaffected.');
               }}
             >
-              Clear Archive View & Return to Live DB
+              Clear Applied Backup
             </button>
           )}
         </div>
 
-        {archivePreview && (
-          <div className="card" style={{ borderColor: 'var(--primary)', background: '#f8fafc' }}>
+        {appliedBackup && (
+          <div className="card" style={{ borderColor: 'var(--primary)', background: '#f8fafc', marginBottom: 16 }}>
             <div className="row-between" style={{ marginBottom: 10 }}>
               <div>
-                <h4 style={{ margin: 0 }}>Archive Preview: {archivePreview.filename} (Read-Only — Live DB Untouched)</h4>
+                <h4 style={{ margin: 0 }}>Viewing: {appliedBackup.backup_name}</h4>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Read-only backup check. Any new payments or edits you make still save directly to the live database.
+                </div>
               </div>
               <input
-                placeholder="Search archived records..."
+                placeholder="Search backup records..."
                 value={archiveSearch}
                 onChange={(e) => setArchiveSearch(e.target.value)}
-                style={{ width: 230 }}
+                style={{ width: 220 }}
               />
             </div>
             <div className="row-gap" style={{ marginBottom: 12 }}>
@@ -296,19 +227,19 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                 className={`btn ${archiveTab === 'payments' ? 'btn-primary' : ''}`}
                 onClick={() => setArchiveTab('payments')}
               >
-                Chit Payments ({archivePreview.payments.length})
+                Chit Payments ({appliedBackup.payments.length})
               </button>
               <button
                 className={`btn ${archiveTab === 'collection_payments' ? 'btn-primary' : ''}`}
                 onClick={() => setArchiveTab('collection_payments')}
               >
-                Collection Payments ({archivePreview.collection_payments.length})
+                Collection Payments ({appliedBackup.collection_payments.length})
               </button>
               <button
                 className={`btn ${archiveTab === 'audit_logs' ? 'btn-primary' : ''}`}
                 onClick={() => setArchiveTab('audit_logs')}
               >
-                Audit Logs ({archivePreview.audit_logs.length})
+                Audit Logs ({appliedBackup.audit_logs.length})
               </button>
             </div>
             <table>
@@ -333,7 +264,7 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                 </tr>
               </thead>
               <tbody>
-                {(archivePreview[archiveTab] ?? [])
+                {(appliedBackup[archiveTab] ?? [])
                   .filter((row: any) =>
                     !archiveSearch.trim()
                       ? true
@@ -362,23 +293,31 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
             </table>
           </div>
         )}
+
         <table>
           <thead>
             <tr>
-              <th>Archive</th>
-              <th className="num">Size (bytes)</th>
+              <th>Backup Name (Date & Time)</th>
+              <th>Type</th>
+              <th className="num">Records</th>
               <th>Created</th>
               <th>Action</th>
             </tr>
           </thead>
           <tbody>
             {backups.map((b) => (
-              <tr key={b.filename}>
-                <td>{b.filename}</td>
-                <td className="num">{b.size_bytes}</td>
+              <tr key={b.id}>
+                <td>{b.backup_name}</td>
+                <td><span className="badge badge-blue">{b.snapshot_type}</span></td>
+                <td className="num">{b.record_count}</td>
                 <td>{new Date(b.created_at).toLocaleString()}</td>
                 <td>
-                  <button className="btn" onClick={() => verifyBackup(b.filename)}>Verify Restore</button>
+                  <button
+                    className={`btn ${appliedBackup?.id === b.id ? 'btn-primary' : ''}`}
+                    onClick={() => handleApplyBackup(b)}
+                  >
+                    {appliedBackup?.id === b.id ? 'Applied' : 'Apply / View'}
+                  </button>
                 </td>
               </tr>
             ))}
@@ -412,4 +351,3 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
     </div>
   );
 }
-

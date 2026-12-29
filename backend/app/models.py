@@ -304,3 +304,14 @@ class CollectionPayment(Base):
         CheckConstraint("status IN ('CONFIRMED', 'REVERSED')", name="ck_col_payments_status"),
     )
 
+
+class BackupSnapshot(Base):
+    __tablename__ = "backup_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    backup_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    snapshot_type: Mapped[str] = mapped_column(String(20), nullable=False, default="AUTO")
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    snapshot_data: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
