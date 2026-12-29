@@ -100,6 +100,44 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
     }
   };
 
+  const handleDownloadSnapshot = async (b: BackupSummary) => {
+    setError('');
+    setMsg('');
+    try {
+      const res = await apiFetch<any>(`/admin/backups/${b.id}`, token);
+      const blob = new Blob([JSON.stringify(res, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${b.backup_name.replace(/[^a-zA-Z0-9_-]+/g, '_')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg(`Downloaded '${b.backup_name}' to your device.`);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const handleDownloadFullArchive = async () => {
+    setError('');
+    setMsg('');
+    const res = await fetch(`${getApiBase()}/admin/backups/export-history-archive`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      setError('Failed to download backup archive.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asuran_db_backup_${new Date().toISOString().slice(0, 10)}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setMsg('Downloaded full DB backup (.zip) to your device.');
+  };
+
   return (
     <div>
       {error && <div className="alert alert-error">{error}</div>}
@@ -187,18 +225,23 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
               </div>
             )}
           </div>
-          {appliedBackup && (
-            <button
-              className="btn btn-danger"
-              onClick={() => {
-                setAppliedBackup(null);
-                setArchiveSearch('');
-                setMsg('Cleared applied backup. Live database is unaffected.');
-              }}
-            >
-              Clear Applied Backup
+          <div className="row-gap">
+            <button className="btn btn-primary" onClick={handleDownloadFullArchive}>
+              Download DB Backup (.zip)
             </button>
-          )}
+            {appliedBackup && (
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  setAppliedBackup(null);
+                  setArchiveSearch('');
+                  setMsg('Cleared applied backup. Live database is unaffected.');
+                }}
+              >
+                Clear Applied Backup
+              </button>
+            )}
+          </div>
         </div>
 
         {appliedBackup && (
@@ -282,12 +325,15 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                 <td><span className="badge badge-blue">{b.snapshot_type}</span></td>
                 <td className="num">{b.record_count}</td>
                 <td>{new Date(b.created_at).toLocaleString()}</td>
-                <td>
+                <td className="row-gap">
                   <button
                     className={`btn ${appliedBackup?.id === b.id ? 'btn-primary' : ''}`}
                     onClick={() => handleApplyBackup(b)}
                   >
                     {appliedBackup?.id === b.id ? 'Applied' : 'Apply / View'}
+                  </button>
+                  <button className="btn" onClick={() => handleDownloadSnapshot(b)}>
+                    Download
                   </button>
                 </td>
               </tr>
