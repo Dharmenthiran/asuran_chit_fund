@@ -315,8 +315,11 @@ def _push_backup_to_gdrive(backup_name: str, payload: dict) -> bool:
                 "content": json.dumps(payload, indent=2),
             },
             timeout=15.0,
-            follow_redirects=True,
+            follow_redirects=False,
         )
+        if res.status_code == 302 and res.headers.get("location"):
+            echo = httpx.get(res.headers["location"], timeout=15.0)
+            return echo.status_code == 200
         return res.status_code == 200
     except Exception:
         return False
