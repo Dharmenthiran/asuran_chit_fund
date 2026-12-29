@@ -330,29 +330,6 @@ def list_backups(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    # Automatically sync a new snapshot if today has no backup OR if cloud records changed since the latest backup
-    now = datetime.now(timezone.utc)
-    payload, total_records = _build_snapshot_payload(db)
-    latest_snap = db.scalar(select(BackupSnapshot).order_by(BackupSnapshot.created_at.desc()).limit(1))
-    today_prefix = f"Auto Backup {now.strftime('%Y-%m-%d')}"
-
-    needs_new = (
-        latest_snap is None
-        or not latest_snap.backup_name.startswith(today_prefix)
-        or latest_snap.record_count != total_records
-    )
-    if needs_new:
-        bname = f"Auto Backup {now.strftime('%Y-%m-%d %H:%M UTC')}"
-        snap = BackupSnapshot(
-            backup_name=bname,
-            snapshot_type="AUTO",
-            record_count=total_records,
-            snapshot_data=payload,
-        )
-        db.add(snap)
-        db.commit()
-        _push_backup_to_gdrive(bname, payload)
-
     snaps = db.scalars(select(BackupSnapshot).order_by(BackupSnapshot.created_at.desc())).all()
     return [
         {
