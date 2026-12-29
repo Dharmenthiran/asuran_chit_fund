@@ -183,9 +183,13 @@ export function CollectionMembersPage({ token }: { token: string }) {
     e.preventDefault();
     setError('');
     setMsg('');
+    if (!/^\d{10}$/.test(phone)) {
+      setError('Mobile number must be exactly 10 digits.');
+      return;
+    }
     try {
       if (editing) {
-        await apiFetch(`/admin/collections/members/${editing.id}`, token, {
+        const updated = await apiFetch<CollectionMember>(`/admin/collections/members/${editing.id}`, token, {
           method: 'PATCH',
           body: JSON.stringify({
             full_name: name,
@@ -195,9 +199,10 @@ export function CollectionMembersPage({ token }: { token: string }) {
             target_amount: targetAmount || null,
           }),
         });
+        setMembers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         setMsg(`Collection member '${name}' updated.`);
       } else {
-        await apiFetch('/admin/collections/members', token, {
+        const created = await apiFetch<CollectionMember>('/admin/collections/members', token, {
           method: 'POST',
           body: JSON.stringify({
             member_code: code,
@@ -208,10 +213,10 @@ export function CollectionMembersPage({ token }: { token: string }) {
             target_amount: targetAmount || null,
           }),
         });
+        setMembers((prev) => [created, ...prev]);
         setMsg(`Collection member '${name}' added.`);
       }
       setModalOpen(false);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -223,8 +228,8 @@ export function CollectionMembersPage({ token }: { token: string }) {
     setMsg('');
     try {
       await apiFetch(`/admin/collections/members/${m.id}`, token, { method: 'DELETE' });
+      setMembers((prev) => prev.filter((x) => x.id !== m.id));
       setMsg(`Collection member '${m.full_name}' deleted.`);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -329,8 +334,17 @@ export function CollectionMembersPage({ token }: { token: string }) {
                   <input value={name} onChange={(e) => setName(e.target.value)} required />
                 </div>
                 <div>
-                  <label>Phone *</label>
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                  <label>Phone (10 digits) *</label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    placeholder="10-digit mobile no"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    required
+                  />
                 </div>
                 <div>
                   <label>Address</label>

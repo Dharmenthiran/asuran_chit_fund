@@ -38,6 +38,7 @@ export interface Member {
   address: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   username: string | null;
+  password?: string | null;
   has_login?: boolean;
   assigned_funds?: Array<{
     fund_id: number;

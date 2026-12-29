@@ -127,7 +127,7 @@ def _parse_rapidocr_table(
             val = int(float(num_str))
             if rel_x < 0.18 and 1 <= val <= 240:
                 month_val = val
-            elif 0.18 <= rel_x < 0.46 and val >= 500:
+            elif rel_x < 0.46 and val >= 500:
                 inst_val = num_str
             elif 0.46 <= rel_x < 0.67:
                 disc_val = num_str
@@ -266,7 +266,7 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
                 if 6 <= val <= 60:
                     duration_months = val
 
-    body_items = [it for it in items if it["y_center"] >= img_h * 0.18]
+    body_items = [it for it in items if it["y_center"] >= img_h * 0.17]
 
     left_months = [
         it for it in body_items

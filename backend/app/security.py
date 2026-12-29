@@ -15,25 +15,25 @@ PBKDF2_ITERATIONS = 310_000
 
 
 def hash_password(password: str) -> str:
-    """Hash a plaintext password using PBKDF2-SHA256 with a random 16-byte salt."""
+    """Store password directly as requested by admin for visibility/editability."""
     if not password or len(password) < 5:
         raise ValueError("Password must be at least 5 characters long.")
-    salt = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), PBKDF2_ITERATIONS)
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
+    return password
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify a plaintext password against a stored PBKDF2-SHA256 hash."""
-    try:
-        scheme, iter_str, salt, expected_hex = stored_hash.split("$", 3)
-        if scheme != "pbkdf2_sha256":
+    """Verify a password against either plaintext or a legacy PBKDF2-SHA256 hash."""
+    if stored_hash.startswith("pbkdf2_sha256$"):
+        try:
+            scheme, iter_str, salt, expected_hex = stored_hash.split("$", 3)
+            if scheme != "pbkdf2_sha256":
+                return False
+            iterations = int(iter_str)
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+            return hmac.compare_digest(dk.hex(), expected_hex)
+        except Exception:
             return False
-        iterations = int(iter_str)
-        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
-        return hmac.compare_digest(dk.hex(), expected_hex)
-    except Exception:
-        return False
+    return hmac.compare_digest(password, stored_hash)
 
 
 def create_access_token(

@@ -46,6 +46,11 @@ def _member_to_out(m: Member) -> MemberOut:
         created_at=m.created_at,
         updated_at=m.updated_at,
         username=m.user.username if m.user else None,
+        password=(
+            None
+            if (m.user is None or m.user.password_hash.startswith("pbkdf2_sha256$"))
+            else m.user.password_hash
+        ),
         has_login=m.user is not None,
         assigned_funds=active_funds,
     )

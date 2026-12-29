@@ -70,7 +70,7 @@ export function MembersPage({ token }: { token: string }) {
     setAddress(m.address ?? '');
     setSelectedFundIds((m.assigned_funds ?? []).map((f) => f.fund_id));
     setMemberUsername(m.username ?? '');
-    setMemberPassword('');
+    setMemberPassword(m.password ?? sessionPasswords[m.id] ?? '');
     setModalOpen(true);
   };
 
@@ -84,6 +84,10 @@ export function MembersPage({ token }: { token: string }) {
     e.preventDefault();
     setError('');
     setMsg('');
+    if (!/^\d{10}$/.test(phone)) {
+      setError('Mobile number must be exactly 10 digits.');
+      return;
+    }
     try {
       if (editingMember) {
         const updated = await apiFetch<Member>(`/admin/members/${editingMember.id}`, token, {
@@ -97,6 +101,7 @@ export function MembersPage({ token }: { token: string }) {
             password: memberPassword || null,
           }),
         });
+        setMembers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         if (memberPassword) {
           setSessionPasswords((prev) => ({ ...prev, [updated.id]: memberPassword }));
           setRevealedRows((prev) => ({ ...prev, [updated.id]: true }));
@@ -119,6 +124,7 @@ export function MembersPage({ token }: { token: string }) {
             password: memberPassword || null,
           }),
         });
+        setMembers((prev) => [created, ...prev]);
         if (memberPassword) {
           setSessionPasswords((prev) => ({ ...prev, [created.id]: memberPassword }));
           setRevealedRows((prev) => ({ ...prev, [created.id]: true }));
@@ -130,7 +136,6 @@ export function MembersPage({ token }: { token: string }) {
         );
       }
       setModalOpen(false);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -272,10 +277,10 @@ export function MembersPage({ token }: { token: string }) {
                   <td>{m.username ?? <span style={{ color: 'var(--muted)' }}>Not linked</span>}</td>
                   <td>
                     {m.username ? (
-                      sessionPasswords[m.id] ? (
+                      (m.password || sessionPasswords[m.id]) ? (
                         <div className="row-gap">
                           <span style={{ fontFamily: 'monospace' }}>
-                            {revealedRows[m.id] ? sessionPasswords[m.id] : '••••••••'}
+                            {revealedRows[m.id] ? (m.password || sessionPasswords[m.id]) : '••••••••'}
                           </span>
                           <button
                             type="button"
@@ -289,7 +294,7 @@ export function MembersPage({ token }: { token: string }) {
                           </button>
                         </div>
                       ) : (
-                        <span style={{ fontFamily: 'monospace', color: 'var(--muted)' }} title="Stored as one-way hash; use Reset Password to set a new one">
+                        <span style={{ fontFamily: 'monospace', color: 'var(--muted)' }} title="Legacy hashed password; edit or reset to store visible password">
                           •••••••• (Hashed)
                         </span>
                       )
@@ -346,8 +351,17 @@ export function MembersPage({ token }: { token: string }) {
                   <input value={name} onChange={(e) => setName(e.target.value)} required />
                 </div>
                 <div>
-                  <label>Phone *</label>
-                  <input value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                  <label>Phone (10 digits) *</label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    placeholder="10-digit mobile no"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    required
+                  />
                 </div>
                 <div>
                   <label>Address</label>

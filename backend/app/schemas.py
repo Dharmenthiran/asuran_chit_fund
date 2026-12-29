@@ -155,6 +155,7 @@ class MemberOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     username: Optional[str] = None
+    password: Optional[str] = None
     has_login: bool = False
     assigned_funds: list[AssignedFundBrief] = Field(default_factory=list)
 
