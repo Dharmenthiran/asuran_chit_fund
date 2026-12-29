@@ -38,6 +38,8 @@ def upload_fund_schedule_image(
 ):
     try:
         storage_key, original_name, mime_type, file_size = validate_and_save_image(file)
+        extracted = extract_fund_schedule(resolve_document_path(storage_key))
+
         doc = SourceDocument(
             document_type="FUND_SCHEDULE",
             storage_key=storage_key,
@@ -49,7 +51,6 @@ def upload_fund_schedule_image(
         db.add(doc)
         db.flush()
 
-        extracted = extract_fund_schedule(resolve_document_path(storage_key))
         batch = ImportBatch(
             source_document_id=doc.id,
             batch_type="FUND_SCHEDULE",
@@ -82,7 +83,10 @@ def upload_fund_schedule_image(
     except HTTPException:
         raise
     except Exception as exc:
-        db.rollback()
+        try:
+            db.rollback()
+        except Exception:
+            pass
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Schedule upload failed ({type(exc).__name__}): {exc}",
@@ -103,6 +107,10 @@ def upload_payment_ledger_image(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found.")
 
     storage_key, original_name, mime_type, file_size = validate_and_save_image(file)
+    extracted = extract_payment_ledger(resolve_document_path(storage_key))
+    extracted["fund_id"] = fund_id
+    extracted["member_id"] = member_id
+
     doc = SourceDocument(
         fund_id=fund_id,
         member_id=member_id,
@@ -115,10 +123,6 @@ def upload_payment_ledger_image(
     )
     db.add(doc)
     db.flush()
-
-    extracted = extract_payment_ledger(resolve_document_path(storage_key))
-    extracted["fund_id"] = fund_id
-    extracted["member_id"] = member_id
 
     batch = ImportBatch(
         source_document_id=doc.id,
