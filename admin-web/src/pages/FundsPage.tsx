@@ -14,14 +14,62 @@ export function FundsPage({ token }: { token: string }) {
   const [fundCode, setFundCode] = useState('');
   const [name, setName] = useState('');
   const [totalValue, setTotalValue] = useState('');
-  const [memberLimit, setMemberLimit] = useState('24');
-  const [durationMonths, setDurationMonths] = useState('24');
+  const [durationMonths, setDurationMonths] = useState('');
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [status, setStatus] = useState<'DRAFT' | 'ACTIVE'>('ACTIVE');
   const [description, setDescription] = useState('');
-  const [rows, setRows] = useState<Installment[]>([
-    { month_number: 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null },
-  ]);
+  const [rows, setRows] = useState<Installment[]>([]);
+
+  const resetFundForm = (defaultRows: Installment[] = []) => {
+    setFundCode('');
+    setName('');
+    setTotalValue('');
+    setDurationMonths('');
+    setDescription('');
+    setRows(defaultRows);
+  };
+
+  const downscaleImageForUpload = (file: File, maxDim = 800): Promise<File> =>
+    new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h || Math.max(w, h) <= maxDim) {
+          resolve(file);
+          return;
+        }
+        const scale = maxDim / Math.max(w, h);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              resolve(file);
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, '') || 'schedule';
+            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.85,
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
 
   // Detail view
   const [detail, setDetail] = useState<any>(null);
@@ -67,14 +115,15 @@ export function FundsPage({ token }: { token: string }) {
           discount_amount: r.discount_amount || null,
           prize_amount: r.prize_amount || null,
         }));
+      const effectiveDuration = Math.max(1, Number(durationMonths) || cleanRows.length || 1);
       await apiFetch('/admin/funds', token, {
         method: 'POST',
         body: JSON.stringify({
           fund_code: fundCode,
           name,
           total_value: totalValue,
-          member_limit: Number(memberLimit),
-          duration_months: Number(durationMonths),
+          member_limit: effectiveDuration,
+          duration_months: effectiveDuration,
           start_date: startDate,
           status,
           description: description || null,
@@ -92,10 +141,14 @@ export function FundsPage({ token }: { token: string }) {
   const handleUploadSchedulePhoto = async (file: File) => {
     setError('');
     setMsg('');
+    setImportBatch(null);
+    setPreviewUrl('');
+    resetFundForm([]);
     setUploadingPhoto(true);
-    const fd = new FormData();
-    fd.append('file', file);
     try {
+      const optimized = await downscaleImageForUpload(file, 800);
+      const fd = new FormData();
+      fd.append('file', optimized);
       const batch = await apiFetch<any>('/admin/imports/fund-schedule', token, {
         method: 'POST',
         body: fd,
@@ -103,23 +156,21 @@ export function FundsPage({ token }: { token: string }) {
       setImportBatch(batch);
       const url = await fetchPrivateImageUrl(batch.source_document_id, token);
       setPreviewUrl(url);
-      const ex = batch.extracted_data;
+      const ex = batch.extracted_data || {};
+      const extractedRows = Array.isArray(ex.installments) ? ex.installments : [];
+      const mappedRows: Installment[] = extractedRows.map((r: any) => ({
+        month_number: r.month_number,
+        due_date: r.due_date ?? null,
+        installment_amount: String(r.installment_amount ?? ''),
+        discount_amount: r.discount_amount ? String(r.discount_amount) : null,
+        prize_amount: r.prize_amount ? String(r.prize_amount) : null,
+      }));
       setFundCode(ex.fund_code ?? '');
       setName(ex.name ?? '');
       setTotalValue(ex.total_value ?? '');
-      setMemberLimit(String(ex.member_limit ?? 24));
-      setDurationMonths(String(ex.duration_months ?? 24));
-      setRows(
-        (ex.installments ?? []).length > 0
-          ? ex.installments.map((r: any) => ({
-              month_number: r.month_number,
-              due_date: r.due_date ?? null,
-              installment_amount: String(r.installment_amount ?? ''),
-              discount_amount: r.discount_amount ? String(r.discount_amount) : null,
-              prize_amount: r.prize_amount ? String(r.prize_amount) : null,
-            }))
-          : [{ month_number: 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null }],
-      );
+      const detectedDuration = ex.duration_months || (mappedRows.length > 0 ? mappedRows.length : '');
+      setDurationMonths(detectedDuration ? String(detectedDuration) : '');
+      setRows(mappedRows);
     } catch (err: any) {
       setError(err.message || 'Failed to upload or scan schedule photo.');
     } finally {
@@ -133,14 +184,15 @@ export function FundsPage({ token }: { token: string }) {
     setError('');
     setMsg('');
     try {
+      const effectiveDuration = Math.max(1, Number(durationMonths) || rows.length || 1);
       await apiFetch(`/admin/imports/${importBatch.id}/confirm-schedule`, token, {
         method: 'POST',
         body: JSON.stringify({
           fund_code: fundCode,
           name,
           total_value: totalValue,
-          member_limit: Number(memberLimit),
-          duration_months: Number(durationMonths),
+          member_limit: effectiveDuration,
+          duration_months: effectiveDuration,
           start_date: startDate,
           status: 'ACTIVE',
           installments: rows.map((r) => ({
@@ -220,7 +272,13 @@ export function FundsPage({ token }: { token: string }) {
           <button className={`btn ${mode === 'list' ? 'btn-primary' : ''}`} onClick={() => setMode('list')}>
             All Funds
           </button>
-          <button className={`btn ${mode === 'create' ? 'btn-primary' : ''}`} onClick={() => setMode('create')}>
+          <button
+            className={`btn ${mode === 'create' ? 'btn-primary' : ''}`}
+            onClick={() => {
+              resetFundForm([]);
+              setMode('create');
+            }}
+          >
             + Manual Fund
           </button>
           <button
@@ -228,6 +286,7 @@ export function FundsPage({ token }: { token: string }) {
             onClick={() => {
               setImportBatch(null);
               setPreviewUrl('');
+              resetFundForm([]);
               setMode('photo');
             }}
           >
@@ -291,7 +350,6 @@ export function FundsPage({ token }: { token: string }) {
               <div><label>Fund Code *</label><input value={fundCode} onChange={(e) => setFundCode(e.target.value)} required /></div>
               <div><label>Fund Name *</label><input value={name} onChange={(e) => setName(e.target.value)} required /></div>
               <div><label>Total Chit Value (₹) *</label><input type="number" step="0.01" value={totalValue} onChange={(e) => setTotalValue(e.target.value)} required /></div>
-              <div><label>Member Limit *</label><input type="number" value={memberLimit} onChange={(e) => setMemberLimit(e.target.value)} required /></div>
               <div><label>Duration (Months) *</label><input type="number" value={durationMonths} onChange={(e) => setDurationMonths(e.target.value)} required /></div>
               <div><label>Start Date *</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></div>
               <div>
@@ -428,7 +486,6 @@ export function FundsPage({ token }: { token: string }) {
                   <div><label>Fund Code *</label><input value={fundCode} onChange={(e) => setFundCode(e.target.value)} required /></div>
                   <div><label>Fund Name *</label><input value={name} onChange={(e) => setName(e.target.value)} required /></div>
                   <div><label>Total Value (₹) *</label><input type="number" step="0.01" value={totalValue} onChange={(e) => setTotalValue(e.target.value)} required /></div>
-                  <div><label>Member Limit *</label><input type="number" value={memberLimit} onChange={(e) => setMemberLimit(e.target.value)} required /></div>
                   <div><label>Duration (Months) *</label><input type="number" value={durationMonths} onChange={(e) => setDurationMonths(e.target.value)} required /></div>
                   <div><label>Start Date *</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></div>
                 </div>

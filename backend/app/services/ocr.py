@@ -100,8 +100,8 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
         with Image.open(image_path) as im:
             img_w, img_h = im.size
             max_dim = max(img_w, img_h)
-            if max_dim > 960:
-                scale = 960.0 / max_dim
+            if max_dim > 800:
+                scale = 800.0 / max_dim
                 new_size = (max(1, int(img_w * scale)), max(1, int(img_h * scale)))
                 resized = im.convert("RGB").resize(new_size, Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
