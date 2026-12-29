@@ -142,8 +142,8 @@ export function MembersPage({ token }: { token: string }) {
     if (!window.confirm(`Delete member ${m.member_code} — ${m.full_name}?`)) return;
     try {
       await apiFetch(`/admin/members/${m.id}`, token, { method: 'DELETE' });
+      setMembers((prev) => prev.filter((x) => x.id !== m.id));
       setMsg(`Member '${m.full_name}' deleted.`);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -154,11 +154,11 @@ export function MembersPage({ token }: { token: string }) {
     const next = m.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     if (!window.confirm(`Change ${m.full_name} status to ${next}?`)) return;
     try {
-      await apiFetch(`/admin/members/${m.id}`, token, {
+      const updated = await apiFetch<Member>(`/admin/members/${m.id}`, token, {
         method: 'PATCH',
         body: JSON.stringify({ status: next }),
       });
-      load();
+      setMembers((prev) => prev.map((x) => (x.id === m.id ? updated : x)));
     } catch (err: any) {
       setError(err.message);
     }

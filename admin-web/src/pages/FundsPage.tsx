@@ -120,7 +120,7 @@ export function FundsPage({ token }: { token: string }) {
           prize_amount: r.prize_amount || null,
         }));
       const effectiveDuration = Math.max(1, Number(durationMonths) || cleanRows.length || 1);
-      await apiFetch('/admin/funds', token, {
+      const created = await apiFetch<ChitFund>('/admin/funds', token, {
         method: 'POST',
         body: JSON.stringify({
           fund_code: fundCode,
@@ -134,9 +134,9 @@ export function FundsPage({ token }: { token: string }) {
           installments: cleanRows,
         }),
       });
+      setFunds((prev) => [created, ...prev]);
       setMsg('Chit fund created.');
       setMode('list');
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -310,9 +310,9 @@ export function FundsPage({ token }: { token: string }) {
     if (!window.confirm(`Delete chit fund ${fundCode}? This removes its schedule and member assignments.`)) return;
     try {
       await apiFetch(`/admin/funds/${fundId}`, token, { method: 'DELETE' });
+      setFunds((prev) => prev.filter((f) => f.id !== fundId));
       setMsg(`Chit fund '${fundCode}' deleted.`);
       if (mode === 'detail') setMode('list');
-      load();
     } catch (err: any) {
       setError(err.message);
     }
