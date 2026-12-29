@@ -151,7 +151,10 @@ def _parse_rapidocr_table(
         med = statistics.median(inst_nums)
         while candidate_rows and (
             float(candidate_rows[0]["installment_amount"]) > med * 2.2
-            or float(candidate_rows[0]["installment_amount"]) < med * 0.45
+            or (
+                float(candidate_rows[0]["installment_amount"]) < med * 0.45
+                and candidate_rows[0].get("month_number") != 1
+            )
         ):
             candidate_rows.pop(0)
         while candidate_rows and float(candidate_rows[-1]["installment_amount"]) > med * 2.2:
