@@ -132,7 +132,7 @@ export default function App() {
           </button>
           <div style={{ flex: 1 }} />
           <a
-            href="https://github.com/Dharmenthiran/asuran_chit_fund/releases/latest/download/AsuranChitFund.apk"
+            href="https://drive.google.com/drive/folders/1Q0G5MBte1i2dwX0GuP_AF228HraFccN6"
             target="_blank"
             rel="noreferrer"
             className="nav-btn"
@@ -210,7 +210,7 @@ export default function App() {
 
         <div style={{ flex: 1 }} />
         <a
-          href="https://github.com/Dharmenthiran/asuran_chit_fund/releases/latest/download/AsuranChitFund.apk"
+          href="https://drive.google.com/drive/folders/1Q0G5MBte1i2dwX0GuP_AF228HraFccN6"
           target="_blank"
           rel="noreferrer"
           className="nav-btn"
