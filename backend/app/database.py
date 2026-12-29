@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 
 from sqlalchemy import create_engine, event
@@ -12,11 +13,22 @@ def _is_turso_url(url: str) -> bool:
     return url.startswith("libsql://") or url.startswith("sqlite+libsql://")
 
 
+def _use_turso_embedded_replica(url: str) -> bool:
+    return (
+        url.startswith("libsql://")
+        and bool(settings.TURSO_AUTH_TOKEN)
+        and os.getenv("TURSO_EMBEDDED_REPLICA", "true").lower() in ("1", "true", "yes")
+    )
+
+
 def _normalize_db_url(url: str) -> str:
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://") :]
     if url.startswith("postgresql://"):
         return "postgresql+psycopg://" + url[len("postgresql://") :]
+    if _use_turso_embedded_replica(url):
+        replica_path = (settings.STORAGE_DIR / "turso_replica.db").as_posix()
+        return f"sqlite+libsql:///{replica_path}"
     if url.startswith("libsql://"):
         normalized = "sqlite+" + url
         if "secure=" not in normalized:
@@ -27,10 +39,14 @@ def _normalize_db_url(url: str) -> str:
 
 
 def _build_engine(database_url: str):
-    database_url = _normalize_db_url(database_url)
+    raw_url = database_url
+    database_url = _normalize_db_url(raw_url)
     connect_args = {}
     is_turso = _is_turso_url(database_url)
-    if is_turso:
+    if _use_turso_embedded_replica(raw_url):
+        connect_args["sync_url"] = raw_url
+        connect_args["auth_token"] = settings.TURSO_AUTH_TOKEN
+    elif is_turso:
         if settings.TURSO_AUTH_TOKEN:
             connect_args["auth_token"] = settings.TURSO_AUTH_TOKEN
     elif database_url.startswith("sqlite"):

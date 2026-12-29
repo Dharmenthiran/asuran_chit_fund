@@ -3,10 +3,9 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import create_engine, pool
 
 from app.config import settings
-from app.database import Base, _is_turso_url, _normalize_db_url
+from app.database import Base, _build_engine, _normalize_db_url
 import app.models  # noqa: F401
 
 config = context.config
@@ -34,14 +33,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     url = config.get_main_option("sqlalchemy.url") or ""
-    connect_args = {}
-    if _is_turso_url(url) and settings.TURSO_AUTH_TOKEN:
-        connect_args["auth_token"] = settings.TURSO_AUTH_TOKEN
-    connectable = create_engine(
-        url,
-        poolclass=pool.NullPool,
-        connect_args=connect_args,
-    )
+    connectable = _build_engine(settings.DATABASE_URL)
 
     with connectable.connect() as connection:
         context.configure(
