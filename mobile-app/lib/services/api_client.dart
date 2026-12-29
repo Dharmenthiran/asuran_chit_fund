@@ -21,7 +21,7 @@ String formatInr(String? raw) {
 }
 
 class ApiClient {
-  ApiClient({this.baseUrl = 'http://10.0.2.2:8000'});
+  ApiClient({this.baseUrl = 'https://asuran-chit-fund.onrender.com'});
 
   String baseUrl;
   String? token;
