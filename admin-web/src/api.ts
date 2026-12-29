@@ -23,11 +23,7 @@ export function formatINR(value: string | number | null | undefined): string {
 }
 
 const GET_CACHE = new Map<string, { data: unknown; ts: number }>();
-const CACHE_TTL_MS = 5_000;
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('focus', () => GET_CACHE.clear());
-}
+const CACHE_TTL_MS = 300_000; // 5 minutes; automatically cleared on any POST/PUT/PATCH/DELETE or manual Refresh
 
 export function clearApiCache(): void {
   GET_CACHE.clear();
