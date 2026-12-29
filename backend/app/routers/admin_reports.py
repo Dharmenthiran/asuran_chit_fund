@@ -14,6 +14,7 @@ import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
+import httpx
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -300,6 +301,27 @@ def _build_snapshot_payload(db: Session) -> tuple[dict, int]:
     return payload, total_records
 
 
+def _push_backup_to_gdrive(backup_name: str, payload: dict) -> bool:
+    """Optionally push a backup snapshot JSON to a Google Apps Script Web App."""
+    if not settings.GDRIVE_WEBHOOK_URL:
+        return False
+    try:
+        safe_name = f"{backup_name.replace(' ', '_').replace(':', '-')}.json"
+        res = httpx.post(
+            settings.GDRIVE_WEBHOOK_URL,
+            json={
+                "secret": settings.GDRIVE_WEBHOOK_SECRET,
+                "filename": safe_name,
+                "content": json.dumps(payload, indent=2),
+            },
+            timeout=15.0,
+            follow_redirects=True,
+        )
+        return res.status_code == 200
+    except Exception:
+        return False
+
+
 @router.get("/backups")
 def list_backups(
     admin: Annotated[User, Depends(require_admin)],
@@ -317,14 +339,16 @@ def list_backups(
         or latest_snap.record_count != total_records
     )
     if needs_new:
+        bname = f"Auto Backup {now.strftime('%Y-%m-%d %H:%M UTC')}"
         snap = BackupSnapshot(
-            backup_name=f"Auto Backup {now.strftime('%Y-%m-%d %H:%M UTC')}",
+            backup_name=bname,
             snapshot_type="AUTO",
             record_count=total_records,
             snapshot_data=payload,
         )
         db.add(snap)
         db.commit()
+        _push_backup_to_gdrive(bname, payload)
 
     snaps = db.scalars(select(BackupSnapshot).order_by(BackupSnapshot.created_at.desc())).all()
     return [
@@ -455,15 +479,17 @@ def get_storage_usage(
     if used_mb >= 450.0:
         now = datetime.now(timezone.utc)
         payload, total_records = _build_snapshot_payload(db)
+        bname = f"Auto-450MB Backup {now.strftime('%Y-%m-%d %H:%M UTC')}"
         db.add(
             BackupSnapshot(
-                backup_name=f"Auto-450MB Backup {now.strftime('%Y-%m-%d %H:%M UTC')}",
+                backup_name=bname,
                 snapshot_type="AUTO",
                 record_count=total_records,
                 snapshot_data=payload,
             )
         )
         db.flush()
+        _push_backup_to_gdrive(bname, payload)
 
         # 1. Expired revoked tokens
         expired = db.scalars(select(RevokedToken).where(RevokedToken.expires_at < now)).all()
@@ -511,6 +537,7 @@ def get_storage_usage(
         "percent_used": round((used_mb / limit_mb) * 100, 2),
         "near_limit": used_mb >= 450.0,
         "auto_cleaned_rows": auto_cleaned,
+        "gdrive_configured": bool(settings.GDRIVE_WEBHOOK_URL),
         "table_counts": counts,
     }
 

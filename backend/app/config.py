@@ -30,6 +30,10 @@ class Settings:
     BACKUPS_DIR: Path = STORAGE_DIR / "backups"
     MAX_UPLOAD_BYTES: int = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
 
+    # Optional Google Apps Script Web App URL for auto-uploading backups to Google Drive
+    GDRIVE_WEBHOOK_URL: str = os.getenv("GDRIVE_WEBHOOK_URL", "").strip()
+    GDRIVE_WEBHOOK_SECRET: str = os.getenv("GDRIVE_WEBHOOK_SECRET", "").strip()
+
     CORS_ORIGINS: list[str] = [
         o.strip()
         for o in os.getenv(
