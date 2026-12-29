@@ -23,7 +23,11 @@ def _get_rapid_ocr():
     if RapidOCR is None:
         return None
     if _RAPID_OCR_INSTANCE is None:
-        _RAPID_OCR_INSTANCE = RapidOCR(use_cls=False)
+        _RAPID_OCR_INSTANCE = RapidOCR(
+            use_cls=False,
+            intra_op_num_threads=1,
+            inter_op_num_threads=1,
+        )
     return _RAPID_OCR_INSTANCE
 
 
