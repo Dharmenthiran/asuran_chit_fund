@@ -1,0 +1,573 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
+import { ChitFund, Installment, Member } from '../types';
+
+export function FundsPage({ token }: { token: string }) {
+  const [funds, setFunds] = useState<ChitFund[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  // Manual fund creation
+  const [mode, setMode] = useState<'list' | 'create' | 'photo' | 'detail'>('list');
+  const [fundCode, setFundCode] = useState('');
+  const [name, setName] = useState('');
+  const [totalValue, setTotalValue] = useState('');
+  const [memberLimit, setMemberLimit] = useState('24');
+  const [durationMonths, setDurationMonths] = useState('24');
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [status, setStatus] = useState<'DRAFT' | 'ACTIVE'>('ACTIVE');
+  const [description, setDescription] = useState('');
+  const [rows, setRows] = useState<Installment[]>([
+    { month_number: 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null },
+  ]);
+
+  // Detail view
+  const [detail, setDetail] = useState<any>(null);
+  const [assignMemberId, setAssignMemberId] = useState<string>('');
+
+  // Photo import review
+  const [importBatch, setImportBatch] = useState<any>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>('');
+
+  const load = () => {
+    const q = search ? `?search=${encodeURIComponent(search)}` : '';
+    apiFetch<ChitFund[]>(`/admin/funds${q}`, token).then(setFunds).catch((e) => setError(e.message));
+    apiFetch<Member[]>('/admin/members?status=ACTIVE', token).then(setMembers).catch(() => {});
+  };
+
+  useEffect(() => {
+    load();
+  }, [token]);
+
+  const openDetail = async (id: number) => {
+    setError('');
+    try {
+      const d = await apiFetch<any>(`/admin/funds/${id}`, token);
+      setDetail(d);
+      setMode('detail');
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const handleCreateManual = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    try {
+      const cleanRows = rows
+        .filter((r) => r.installment_amount !== '')
+        .map((r) => ({
+          month_number: Number(r.month_number),
+          due_date: r.due_date || null,
+          installment_amount: r.installment_amount,
+          discount_amount: r.discount_amount || null,
+          prize_amount: r.prize_amount || null,
+        }));
+      await apiFetch('/admin/funds', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          fund_code: fundCode,
+          name,
+          total_value: totalValue,
+          member_limit: Number(memberLimit),
+          duration_months: Number(durationMonths),
+          start_date: startDate,
+          status,
+          description: description || null,
+          installments: cleanRows,
+        }),
+      });
+      setMsg('Chit fund created.');
+      setMode('list');
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleUploadSchedulePhoto = async (file: File) => {
+    setError('');
+    setMsg('');
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const batch = await apiFetch<any>('/admin/imports/fund-schedule', token, {
+        method: 'POST',
+        body: fd,
+      });
+      setImportBatch(batch);
+      const url = await fetchPrivateImageUrl(batch.source_document_id, token);
+      setPreviewUrl(url);
+      const ex = batch.extracted_data;
+      setFundCode(ex.fund_code ?? '');
+      setName(ex.name ?? '');
+      setTotalValue(ex.total_value ?? '');
+      setMemberLimit(String(ex.member_limit ?? 24));
+      setDurationMonths(String(ex.duration_months ?? 24));
+      setRows(
+        (ex.installments ?? []).length > 0
+          ? ex.installments.map((r: any) => ({
+              month_number: r.month_number,
+              due_date: r.due_date ?? null,
+              installment_amount: String(r.installment_amount ?? ''),
+              discount_amount: r.discount_amount ? String(r.discount_amount) : null,
+              prize_amount: r.prize_amount ? String(r.prize_amount) : null,
+            }))
+          : [{ month_number: 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null }],
+      );
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleConfirmScheduleImport = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!importBatch) return;
+    setError('');
+    setMsg('');
+    try {
+      await apiFetch(`/admin/imports/${importBatch.id}/confirm-schedule`, token, {
+        method: 'POST',
+        body: JSON.stringify({
+          fund_code: fundCode,
+          name,
+          total_value: totalValue,
+          member_limit: Number(memberLimit),
+          duration_months: Number(durationMonths),
+          start_date: startDate,
+          status: 'ACTIVE',
+          installments: rows.map((r) => ({
+            month_number: Number(r.month_number),
+            due_date: r.due_date || null,
+            installment_amount: r.installment_amount,
+            discount_amount: r.discount_amount || null,
+            prize_amount: r.prize_amount || null,
+          })),
+        }),
+      });
+      setMsg('Schedule confirmed and fund created.');
+      setImportBatch(null);
+      setMode('list');
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const assignMember = async () => {
+    if (!detail || !assignMemberId) return;
+    setError('');
+    try {
+      await apiFetch(`/admin/funds/${detail.fund.id}/members`, token, {
+        method: 'POST',
+        body: JSON.stringify({ member_id: Number(assignMemberId) }),
+      });
+      setAssignMemberId('');
+      openDetail(detail.fund.id);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const removeMember = async (memberId: number) => {
+    if (!detail) return;
+    if (!window.confirm('Remove this member assignment? Historical payments will be preserved.')) return;
+    try {
+      await apiFetch(`/admin/funds/${detail.fund.id}/members/${memberId}`, token, { method: 'DELETE' });
+      openDetail(detail.fund.id);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const archiveFund = async (fundId: number) => {
+    if (!window.confirm('Archive this chit fund?')) return;
+    await apiFetch(`/admin/funds/${fundId}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'ARCHIVED' }),
+    });
+    openDetail(fundId);
+  };
+
+  const deleteFund = async (fundId: number, fundCode: string) => {
+    setError('');
+    setMsg('');
+    if (!window.confirm(`Delete chit fund ${fundCode}? This removes its schedule and member assignments.`)) return;
+    try {
+      await apiFetch(`/admin/funds/${fundId}`, token, { method: 'DELETE' });
+      setMsg(`Chit fund '${fundCode}' deleted.`);
+      if (mode === 'detail') setMode('list');
+      load();
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <div>
+      {error && <div className="alert alert-error">{error}</div>}
+      {msg && <div className="alert alert-info">{msg}</div>}
+
+      <div className="row-between" style={{ marginBottom: 16 }}>
+        <div className="row-gap">
+          <button className={`btn ${mode === 'list' ? 'btn-primary' : ''}`} onClick={() => setMode('list')}>
+            All Funds
+          </button>
+          <button className={`btn ${mode === 'create' ? 'btn-primary' : ''}`} onClick={() => setMode('create')}>
+            + Manual Fund
+          </button>
+          <button
+            className={`btn ${mode === 'photo' ? 'btn-primary' : ''}`}
+            onClick={() => {
+              setImportBatch(null);
+              setPreviewUrl('');
+              setMode('photo');
+            }}
+          >
+            Create from Schedule Photo
+          </button>
+        </div>
+        {mode === 'list' && (
+          <div className="row-gap">
+            <input
+              placeholder="Search fund name or code..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ width: 220 }}
+            />
+            <button className="btn" onClick={load}>Search</button>
+          </div>
+        )}
+      </div>
+
+      {mode === 'list' && (
+        <div className="card">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Fund Name</th>
+                <th className="num">Total Value</th>
+                <th className="num">Members</th>
+                <th className="num">Duration</th>
+                <th>Start Date</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {funds.map((f) => (
+                <tr key={f.id}>
+                  <td>{f.fund_code}</td>
+                  <td>{f.name}</td>
+                  <td className="num">{formatINR(f.total_value)}</td>
+                  <td className="num">{f.assigned_member_count}</td>
+                  <td className="num">{f.duration_months} mo</td>
+                  <td>{f.start_date}</td>
+                  <td><span className="badge badge-blue">{f.status}</span></td>
+                  <td className="row-gap">
+                    <button className="btn" onClick={() => openDetail(f.id)}>Open</button>
+                    <button className="btn btn-danger" onClick={() => deleteFund(f.id, f.fund_code)}>Delete</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {mode === 'create' && (
+        <div className="card">
+          <h3>Create Chit Fund Manually</h3>
+          <form onSubmit={handleCreateManual}>
+            <div className="form-grid">
+              <div><label>Fund Code *</label><input value={fundCode} onChange={(e) => setFundCode(e.target.value)} required /></div>
+              <div><label>Fund Name *</label><input value={name} onChange={(e) => setName(e.target.value)} required /></div>
+              <div><label>Total Chit Value (₹) *</label><input type="number" step="0.01" value={totalValue} onChange={(e) => setTotalValue(e.target.value)} required /></div>
+              <div><label>Member Limit *</label><input type="number" value={memberLimit} onChange={(e) => setMemberLimit(e.target.value)} required /></div>
+              <div><label>Duration (Months) *</label><input type="number" value={durationMonths} onChange={(e) => setDurationMonths(e.target.value)} required /></div>
+              <div><label>Start Date *</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></div>
+              <div>
+                <label>Status</label>
+                <select value={status} onChange={(e) => setStatus(e.target.value as any)}>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="DRAFT">DRAFT</option>
+                </select>
+              </div>
+              <div><label>Description</label><input value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+            </div>
+
+            <div className="row-between" style={{ marginTop: 10 }}>
+              <h4 style={{ margin: 0 }}>Monthly Schedule Rows (தவணை அட்டவணை)</h4>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const n = Math.max(1, Math.min(240, Number(durationMonths) || 1));
+                  setRows(
+                    Array.from({ length: n }, (_, i) => ({
+                      month_number: i + 1,
+                      due_date: rows[i]?.due_date ?? null,
+                      installment_amount: rows[i]?.installment_amount ?? '',
+                      discount_amount: rows[i]?.discount_amount ?? null,
+                      prize_amount: rows[i]?.prize_amount ?? null,
+                    })),
+                  );
+                }}
+              >
+                Generate {Number(durationMonths) || 1} Rows
+              </button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Month (தவணை எண்)</th>
+                  <th>Installment (தவணை தொகை ₹)</th>
+                  <th>Discount / Kasar (கசர் ₹)</th>
+                  <th>Prize / Payout (பட்டுவாடா ₹)</th>
+                  <th>Due Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, idx) => (
+                  <tr key={idx}>
+                    <td><input type="number" value={r.month_number} onChange={(e) => {
+                      const copy = [...rows];
+                      copy[idx].month_number = Number(e.target.value);
+                      setRows(copy);
+                    }} /></td>
+                    <td><input type="number" step="0.01" value={r.installment_amount} onChange={(e) => {
+                      const copy = [...rows];
+                      copy[idx].installment_amount = e.target.value;
+                      setRows(copy);
+                    }} /></td>
+                    <td><input type="number" step="0.01" value={r.discount_amount ?? ''} onChange={(e) => {
+                      const copy = [...rows];
+                      copy[idx].discount_amount = e.target.value || null;
+                      setRows(copy);
+                    }} /></td>
+                    <td><input type="number" step="0.01" value={r.prize_amount ?? ''} onChange={(e) => {
+                      const copy = [...rows];
+                      copy[idx].prize_amount = e.target.value || null;
+                      setRows(copy);
+                    }} /></td>
+                    <td><input type="date" value={r.due_date ?? ''} onChange={(e) => {
+                      const copy = [...rows];
+                      copy[idx].due_date = e.target.value || null;
+                      setRows(copy);
+                    }} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="row-gap" style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setRows([...rows, { month_number: rows.length + 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null }])}
+              >
+                + Add Month Row
+              </button>
+              <button type="submit" className="btn btn-primary">Save Chit Fund</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {mode === 'photo' && (
+        <div className="card">
+          <h3>Create Fund from Printed Schedule Photograph</h3>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>
+            OCR output is never saved automatically. Review every extracted row beside the original photo and confirm explicitly.
+          </p>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleUploadSchedulePhoto(f);
+            }}
+            style={{ maxWidth: 340, marginBottom: 16 }}
+          />
+
+          {importBatch && (
+            <div className="split-review">
+              <div>
+                <h4>Original Schedule Image</h4>
+                {previewUrl && <img className="doc-preview" src={previewUrl} alt="Schedule source" />}
+                {(importBatch.extracted_data?.warnings ?? []).map((w: string, i: number) => (
+                  <div key={i} className="alert alert-warn" style={{ marginTop: 10 }}>{w}</div>
+                ))}
+              </div>
+              <form onSubmit={handleConfirmScheduleImport}>
+                <h4>Verify & Confirm Fund Details</h4>
+                {funds.some(
+                  (f) =>
+                    f.fund_code.toUpperCase() === fundCode.trim().toUpperCase() ||
+                    f.name.toLowerCase() === name.trim().toLowerCase(),
+                ) && (
+                  <div className="alert alert-error">
+                    Duplicate fund detected: a chit fund with this Fund Code or Fund Name already exists. Duplicate funds are not allowed.
+                  </div>
+                )}
+                <div className="form-grid">
+                  <div><label>Fund Code *</label><input value={fundCode} onChange={(e) => setFundCode(e.target.value)} required /></div>
+                  <div><label>Fund Name *</label><input value={name} onChange={(e) => setName(e.target.value)} required /></div>
+                  <div><label>Total Value (₹) *</label><input type="number" step="0.01" value={totalValue} onChange={(e) => setTotalValue(e.target.value)} required /></div>
+                  <div><label>Member Limit *</label><input type="number" value={memberLimit} onChange={(e) => setMemberLimit(e.target.value)} required /></div>
+                  <div><label>Duration (Months) *</label><input type="number" value={durationMonths} onChange={(e) => setDurationMonths(e.target.value)} required /></div>
+                  <div><label>Start Date *</label><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></div>
+                </div>
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    Month 1 payout (“பதிவிற்காக”) can be left blank.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      const n = Math.max(1, Math.min(240, Number(durationMonths) || 1));
+                      setRows(
+                        Array.from({ length: n }, (_, i) => ({
+                          month_number: i + 1,
+                          due_date: rows[i]?.due_date ?? null,
+                          installment_amount: rows[i]?.installment_amount ?? '',
+                          discount_amount: rows[i]?.discount_amount ?? null,
+                          prize_amount: rows[i]?.prize_amount ?? null,
+                        })),
+                      );
+                    }}
+                  >
+                    Generate {Number(durationMonths) || 1} Rows
+                  </button>
+                </div>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Month (தவணை எண்)</th>
+                      <th>Installment (தவணை தொகை ₹)</th>
+                      <th>Discount / Kasar (கசர் ₹)</th>
+                      <th>Prize / Payout (பட்டுவாடா ₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, idx) => (
+                      <tr key={idx}>
+                        <td><input type="number" value={r.month_number} onChange={(e) => {
+                          const c = [...rows]; c[idx].month_number = Number(e.target.value); setRows(c);
+                        }} /></td>
+                        <td><input type="number" step="0.01" value={r.installment_amount} required onChange={(e) => {
+                          const c = [...rows]; c[idx].installment_amount = e.target.value; setRows(c);
+                        }} /></td>
+                        <td><input type="number" step="0.01" value={r.discount_amount ?? ''} onChange={(e) => {
+                          const c = [...rows]; c[idx].discount_amount = e.target.value || null; setRows(c);
+                        }} /></td>
+                        <td><input type="number" step="0.01" value={r.prize_amount ?? ''} onChange={(e) => {
+                          const c = [...rows]; c[idx].prize_amount = e.target.value || null; setRows(c);
+                        }} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="row-gap" style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setRows([...rows, { month_number: rows.length + 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null }])}
+                  >
+                    + Add Row
+                  </button>
+                  <button type="submit" className="btn btn-primary">Confirm & Save Fund</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'detail' && detail && (
+        <div>
+          <div className="card">
+            <div className="row-between">
+              <div>
+                <h2 style={{ margin: 0 }}>{detail.fund.fund_code} — {detail.fund.name}</h2>
+                <p style={{ color: 'var(--muted)', margin: '4px 0 0' }}>
+                  Total Value: {formatINR(detail.fund.total_value)} · Members: {detail.fund.assigned_member_count} · Collected: {formatINR(detail.total_collected)}
+                </p>
+              </div>
+              <div className="row-gap">
+                <span className="badge badge-blue">{detail.fund.status}</span>
+                {detail.fund.status !== 'ARCHIVED' && (
+                  <button className="btn" onClick={() => archiveFund(detail.fund.id)}>Archive</button>
+                )}
+                <button className="btn btn-danger" onClick={() => deleteFund(detail.fund.id, detail.fund.fund_code)}>
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>Assigned Members</h3>
+              <div className="row-gap">
+                <select value={assignMemberId} onChange={(e) => setAssignMemberId(e.target.value)} style={{ width: 240 }}>
+                  <option value="">Select member to assign...</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>{m.member_code} — {m.full_name}</option>
+                  ))}
+                </select>
+                <button className="btn btn-primary" onClick={assignMember}>Assign</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Code</th><th>Name</th><th>Phone</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {detail.assigned_members.map((m: any) => (
+                  <tr key={m.member_id}>
+                    <td>{m.member_code}</td>
+                    <td>{m.full_name}</td>
+                    <td>{m.phone}</td>
+                    <td><button className="btn" onClick={() => removeMember(m.member_id)}>Remove</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card">
+            <h3>Installment Schedule</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Due Date</th>
+                  <th className="num">Installment</th>
+                  <th className="num">Discount</th>
+                  <th className="num">Prize</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.installments.map((inst: any) => (
+                  <tr key={inst.id}>
+                    <td>Month {inst.month_number}</td>
+                    <td>{inst.due_date ?? '—'}</td>
+                    <td className="num">{formatINR(inst.installment_amount)}</td>
+                    <td className="num">{formatINR(inst.discount_amount)}</td>
+                    <td className="num">{formatINR(inst.prize_amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

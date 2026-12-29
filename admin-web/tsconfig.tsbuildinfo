@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/pages/collectionpages.tsx","./src/pages/dashboardpage.tsx","./src/pages/fundspage.tsx","./src/pages/memberportalpages.tsx","./src/pages/memberspage.tsx","./src/pages/paymentspage.tsx","./src/pages/reportsandsettingspage.tsx"],"version":"5.9.3"}

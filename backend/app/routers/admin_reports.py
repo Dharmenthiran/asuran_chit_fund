@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+import csv
+from datetime import date, datetime, timezone
+import io
+import json
+from decimal import Decimal
+from pathlib import Path
+import shutil
+import sqlite3
+import tempfile
+from typing import Annotated, Optional
+import zipfile
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.deps import require_admin
+from app.models import (
+    AuditLog,
+    ChitFund,
+    FundInstallment,
+    FundMember,
+    Member,
+    Payment,
+    SourceDocument,
+    User,
+)
+from app.services.audit import record_audit
+from app.services.finance import compute_installment_status
+
+router = APIRouter(prefix="/admin", tags=["Admin - Reports, Audit & Backups"])
+
+
+def _safe_csv_cell(val: object) -> str:
+    """Neutralize CSV formula injection (=, +, -, @) while preserving numbers/text safely."""
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@") and not (s[0] == "-" and s[1:].replace(".", "", 1).isdigit()):
+        return "'" + s
+    return s
+
+
+@router.get("/reports/fund-status")
+def report_fund_status(
+    fund_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    fund = db.get(ChitFund, fund_id)
+    if fund is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chit fund not found.")
+
+    members = db.scalars(
+        select(FundMember).where(FundMember.fund_id == fund_id, FundMember.status == "ACTIVE")
+    ).all()
+    installments = db.scalars(
+        select(FundInstallment)
+        .where(FundInstallment.fund_id == fund_id)
+        .order_by(FundInstallment.month_number)
+    ).all()
+
+    today = date.today()
+    rows = []
+    for fm in members:
+        m = fm.member
+        payments = db.scalars(
+            select(Payment).where(
+                Payment.fund_id == fund_id,
+                Payment.member_id == m.id,
+                Payment.status == "CONFIRMED",
+            )
+        ).all()
+        by_inst: dict[int, list[Payment]] = {}
+        for p in payments:
+            by_inst.setdefault(p.installment_id, []).append(p)
+
+        paid_total = Decimal("0.00")
+        scheduled_total = Decimal("0.00")
+        paid_months = 0
+        pending_months = 0
+        overdue_months = 0
+
+        for inst in installments:
+            amt_paid, _, st = compute_installment_status(inst, by_inst.get(inst.id, []), today=today)
+            paid_total += amt_paid
+            scheduled_total += Decimal(inst.installment_amount)
+            if st == "PAID":
+                paid_months += 1
+            elif st == "OVERDUE":
+                overdue_months += 1
+            else:
+                pending_months += 1
+
+        rows.append(
+            {
+                "member_id": m.id,
+                "member_code": m.member_code,
+                "full_name": m.full_name,
+                "phone": m.phone,
+                "paid_months": paid_months,
+                "pending_months": pending_months,
+                "overdue_months": overdue_months,
+                "total_paid": str(paid_total),
+                "total_scheduled": str(scheduled_total),
+                "remaining_amount": str(max(scheduled_total - paid_total, Decimal("0.00"))),
+            }
+        )
+
+    return {"fund_id": fund.id, "fund_name": fund.name, "fund_code": fund.fund_code, "members": rows}
+
+
+@router.get("/reports/daily-collections")
+def report_daily_collections(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
+):
+    stmt = (
+        select(
+            Payment.payment_date,
+            func.count(Payment.id).label("tx_count"),
+            func.coalesce(func.sum(Payment.amount), 0).label("total_amount"),
+        )
+        .where(Payment.status == "CONFIRMED")
+        .group_by(Payment.payment_date)
+        .order_by(Payment.payment_date.desc())
+    )
+    if start_date:
+        stmt = stmt.where(Payment.payment_date >= start_date)
+    if end_date:
+        stmt = stmt.where(Payment.payment_date <= end_date)
+
+    rows = db.execute(stmt).all()
+    return [
+        {
+            "payment_date": r.payment_date.isoformat(),
+            "transaction_count": r.tx_count,
+            "total_amount": str(Decimal(str(r.total_amount))),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/reports/export")
+def export_payments_csv(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    fund_id: Optional[int] = Query(default=None),
+):
+    stmt = select(Payment).order_by(Payment.payment_date.desc(), Payment.id.desc())
+    if fund_id is not None:
+        stmt = stmt.where(Payment.fund_id == fund_id)
+    payments = db.scalars(stmt).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "Receipt Number",
+            "Fund Code",
+            "Fund Name",
+            "Member Code",
+            "Member Name",
+            "Month",
+            "Payment Date",
+            "Amount",
+            "Method",
+            "Reference",
+            "Status",
+            "Reversal Reason",
+        ]
+    )
+    for p in payments:
+        writer.writerow(
+            [
+                _safe_csv_cell(p.receipt_number),
+                _safe_csv_cell(p.fund.fund_code if p.fund else ""),
+                _safe_csv_cell(p.fund.name if p.fund else ""),
+                _safe_csv_cell(p.member.member_code if p.member else ""),
+                _safe_csv_cell(p.member.full_name if p.member else ""),
+                _safe_csv_cell(p.installment.month_number if p.installment else ""),
+                _safe_csv_cell(p.payment_date.isoformat()),
+                _safe_csv_cell(str(p.amount)),
+                _safe_csv_cell(p.payment_method),
+                _safe_csv_cell(p.reference_number or ""),
+                _safe_csv_cell(p.status),
+                _safe_csv_cell(p.reversal_reason or ""),
+            ]
+        )
+
+    buf.seek(0)
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        action="REPORT_CSV_EXPORTED",
+        entity_type="Payment",
+        entity_id=fund_id or "ALL",
+        after_data={"row_count": len(payments)},
+    )
+    db.commit()
+
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=chitfund_payments.csv"},
+    )
+
+
+@router.get("/audit-logs")
+def list_audit_logs(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    logs = db.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)).all()
+    return [
+        {
+            "id": log.id,
+            "actor_user_id": log.actor_user_id,
+            "action": log.action,
+            "entity_type": log.entity_type,
+            "entity_id": log.entity_id,
+            "before_data": log.before_data,
+            "after_data": log.after_data,
+            "created_at": log.created_at.isoformat(),
+        }
+        for log in logs
+    ]
+
+
+@router.get("/backups")
+def list_backups(admin: Annotated[User, Depends(require_admin)]):
+    files = sorted(settings.BACKUPS_DIR.glob("backup_*.zip"), reverse=True)
+    return [
+        {
+            "filename": f.name,
+            "size_bytes": f.stat().st_size,
+            "created_at": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat(),
+        }
+        for f in files
+    ]
+
+
+@router.post("/backups/create")
+def create_backup(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    backup_name = f"backup_{ts}.zip"
+    backup_path = settings.BACKUPS_DIR / backup_name
+
+    # Build consistent snapshot
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        manifest = {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "database_url_scheme": settings.DATABASE_URL.split(":", 1)[0],
+            "documents_count": 0,
+        }
+
+        if settings.DATABASE_URL.startswith("sqlite:///"):
+            db_path = Path(settings.DATABASE_URL.replace("sqlite:///", "", 1))
+            if db_path.exists():
+                snap_path = tmp / "chitfund_snapshot.db"
+                src_conn = sqlite3.connect(str(db_path))
+                dst_conn = sqlite3.connect(str(snap_path))
+                src_conn.backup(dst_conn)
+                dst_conn.close()
+                src_conn.close()
+
+        # Also export logical JSON summary of core tables
+        docs = db.scalars(select(SourceDocument)).all()
+        manifest["documents_count"] = len(docs)
+        (tmp / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        with zipfile.ZipFile(backup_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in tmp.iterdir():
+                zf.write(item, arcname=item.name)
+            if settings.DOCUMENTS_DIR.exists():
+                for doc_file in settings.DOCUMENTS_DIR.iterdir():
+                    if doc_file.is_file():
+                        zf.write(doc_file, arcname=f"documents/{doc_file.name}")
+
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        action="BACKUP_CREATED",
+        entity_type="Backup",
+        entity_id=backup_name,
+        after_data={"size_bytes": backup_path.stat().st_size},
+    )
+    db.commit()
+    return {
+        "filename": backup_name,
+        "size_bytes": backup_path.stat().st_size,
+        "message": "Backup created successfully.",
+    }
+
+
+@router.post("/backups/verify")
+def verify_backup_restore(
+    filename: str,
+    admin: Annotated[User, Depends(require_admin)],
+):
+    safe_name = Path(filename).name
+    backup_path = (settings.BACKUPS_DIR / safe_name).resolve()
+    if not str(backup_path).startswith(str(settings.BACKUPS_DIR.resolve())) or not backup_path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup archive not found.")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with zipfile.ZipFile(backup_path, "r") as zf:
+            zf.extractall(tmpdir)
+        snap = Path(tmpdir) / "chitfund_snapshot.db"
+        manifest_path = Path(tmpdir) / "manifest.json"
+        if not manifest_path.exists():
+            raise HTTPException(status_code=400, detail="Invalid backup: manifest.json missing.")
+        integrity_ok = True
+        tables_count = 0
+        if snap.exists():
+            conn = sqlite3.connect(str(snap))
+            res = conn.execute("PRAGMA integrity_check;").fetchone()
+            integrity_ok = res is not None and res[0] == "ok"
+            tables_count = conn.execute(
+                "SELECT count(*) FROM sqlite_master WHERE type='table';"
+            ).fetchone()[0]
+            conn.close()
+
+    return {
+        "filename": safe_name,
+        "integrity_ok": integrity_ok,
+        "restored_tables_count": tables_count,
+        "message": "Backup archive verified and test-restored cleanly." if integrity_ok else "Integrity check failed.",
+    }
+

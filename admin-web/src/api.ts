@@ -1,0 +1,58 @@
+export function getApiBase(): string {
+  const saved = localStorage.getItem('cf_api_base');
+  if (saved) return saved.replace(/\/+$/, '');
+  if (import.meta.env.VITE_API_BASE) return String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '');
+  if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
+    return '/api';
+  }
+  return 'http://127.0.0.1:8000';
+}
+
+export const API_BASE = getApiBase();
+
+export function formatINR(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return String(value);
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(num);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  token: string | null,
+  init: RequestInit = {},
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(`${getApiBase()}${path}`, { ...init, headers });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err?.detail) detail = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
+    } catch {
+      // ignore non-json
+    }
+    throw new Error(detail);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export async function fetchPrivateImageUrl(docId: number, token: string): Promise<string> {
+  const res = await fetch(`${getApiBase()}/admin/documents/${docId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error('Unable to load private source document.');
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+

@@ -1,0 +1,218 @@
+import { FormEvent, useState } from 'react';
+import { BarChart3, CreditCard, Landmark, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { apiFetch } from './api';
+import { DashboardPage } from './pages/DashboardPage';
+import { FundsPage } from './pages/FundsPage';
+import { MembersPage } from './pages/MembersPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { ReportsAndSettingsPage } from './pages/ReportsAndSettingsPage';
+import {
+  CollectionDashboardPage,
+  CollectionMembersPage,
+  CollectionPaymentsPage,
+} from './pages/CollectionPages';
+import { MemberDashboardPage, MemberPaymentsPage } from './pages/MemberPortalPages';
+import { UserSummary } from './types';
+
+type Page =
+  | 'dashboard'
+  | 'funds'
+  | 'members'
+  | 'payments'
+  | 'reports'
+  | 'collection_dashboard'
+  | 'collection_members'
+  | 'collection_payments'
+  | 'member_dashboard'
+  | 'member_payments';
+
+export default function App() {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('cf_token'));
+  const [user, setUser] = useState<UserSummary | null>(() => {
+    const raw = localStorage.getItem('cf_user');
+    return raw ? JSON.parse(raw) : null;
+  });
+  const [page, setPage] = useState<Page>('dashboard');
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const go = (next: Page) => {
+    setPage(next);
+    setMenuOpen(false);
+  };
+
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginErr, setLoginErr] = useState('');
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginErr('');
+    try {
+      const res = await apiFetch<{ access_token: string; user: UserSummary }>('/auth/login', null, {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      localStorage.setItem('cf_token', res.access_token);
+      localStorage.setItem('cf_user', JSON.stringify(res.user));
+      setToken(res.access_token);
+      setUser(res.user);
+      setPage(res.user.role === 'MEMBER' ? 'member_dashboard' : 'dashboard');
+    } catch (err: any) {
+      setLoginErr(err.message);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      if (token) await apiFetch('/auth/logout', token, { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    localStorage.removeItem('cf_token');
+    localStorage.removeItem('cf_user');
+    setToken(null);
+    setUser(null);
+  };
+
+  if (!token || !user) {
+    return (
+      <div className="login-wrap">
+        <form className="login-box" onSubmit={handleLogin}>
+          <h2 style={{ marginTop: 0 }}>Asuran Chit Fund</h2>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Sign In (Admin or Member)</p>
+          {loginErr && <div className="alert alert-error">{loginErr}</div>}
+          <div style={{ marginBottom: 12 }}>
+            <label>Username</label>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} required />
+          </div>
+          <div style={{ marginBottom: 16 }}>
+            <label>Password</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </div>
+          <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} type="submit">
+            Sign In
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (user.role === 'MEMBER') {
+    const mPage = page === 'member_payments' ? 'member_payments' : 'member_dashboard';
+    return (
+      <div className="layout">
+        <div className="mobile-header">
+          <strong>Asuran Chit Fund</strong>
+          <button className="menu-toggle" onClick={() => setMenuOpen((v) => !v)}>
+            {menuOpen ? <X size={16} /> : <Menu size={16} />} Menu
+          </button>
+        </div>
+        <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
+          <div className="brand">Asuran Chit Fund</div>
+          <div className="nav-section">Chit Member</div>
+          <button
+            className={`nav-btn ${mPage === 'member_dashboard' ? 'active' : ''}`}
+            onClick={() => go('member_dashboard')}
+          >
+            <LayoutDashboard size={17} /> Dashboard
+          </button>
+          <button
+            className={`nav-btn ${mPage === 'member_payments' ? 'active' : ''}`}
+            onClick={() => go('member_payments')}
+          >
+            <CreditCard size={17} /> Payments
+          </button>
+          <div style={{ flex: 1 }} />
+          <button className="nav-btn" onClick={handleLogout}>
+            <LogOut size={17} /> Logout ({user.username})
+          </button>
+        </aside>
+        <main className="main">
+          <div className="topbar">
+            <h1>{mPage === 'member_dashboard' ? 'My Chit Dashboard' : 'My Payments & Export'}</h1>
+          </div>
+          {mPage === 'member_dashboard' && <MemberDashboardPage token={token} />}
+          {mPage === 'member_payments' && <MemberPaymentsPage token={token} memberName={user.username} />}
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="layout">
+      <div className="mobile-header">
+        <strong>Asuran Chit Fund</strong>
+        <button className="menu-toggle" onClick={() => setMenuOpen((v) => !v)}>
+          {menuOpen ? <X size={16} /> : <Menu size={16} />} Menu
+        </button>
+      </div>
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
+        <div className="brand">Asuran Chit Fund</div>
+        <div className="nav-section">Chit</div>
+        <button className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
+          <LayoutDashboard size={17} /> Dashboard
+        </button>
+        <button className={`nav-btn ${page === 'funds' ? 'active' : ''}`} onClick={() => go('funds')}>
+          <Landmark size={17} /> Chit Funds
+        </button>
+        <button className={`nav-btn ${page === 'members' ? 'active' : ''}`} onClick={() => go('members')}>
+          <Users size={17} /> Members
+        </button>
+        <button className={`nav-btn ${page === 'payments' ? 'active' : ''}`} onClick={() => go('payments')}>
+          <CreditCard size={17} /> Payments
+        </button>
+        <button className={`nav-btn ${page === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
+          <BarChart3 size={17} /> Reports & Backups
+        </button>
+
+        <div className="nav-section">Collection</div>
+        <button
+          className={`nav-btn ${page === 'collection_dashboard' ? 'active' : ''}`}
+          onClick={() => go('collection_dashboard')}
+        >
+          <LayoutDashboard size={17} /> Dashboard
+        </button>
+        <button
+          className={`nav-btn ${page === 'collection_members' ? 'active' : ''}`}
+          onClick={() => go('collection_members')}
+        >
+          <Users size={17} /> Members
+        </button>
+        <button
+          className={`nav-btn ${page === 'collection_payments' ? 'active' : ''}`}
+          onClick={() => go('collection_payments')}
+        >
+          <CreditCard size={17} /> Payments
+        </button>
+
+        <div style={{ flex: 1 }} />
+        <button className="nav-btn" onClick={handleLogout}>
+          <LogOut size={17} /> Logout ({user.username})
+        </button>
+      </aside>
+      <main className="main">
+        <div className="topbar">
+          <h1>
+            {page === 'dashboard' && 'Chit — Admin Dashboard'}
+            {page === 'funds' && 'Chit Funds & Schedules'}
+            {page === 'members' && 'Members & Login Accounts'}
+            {page === 'payments' && 'Payments & Ledger Imports'}
+            {page === 'reports' && 'Reports, Audit Logs & Backups'}
+            {page === 'collection_dashboard' && 'Collection — Dashboard'}
+            {page === 'collection_members' && 'Collection — Members'}
+            {page === 'collection_payments' && 'Collection — Payments'}
+          </h1>
+        </div>
+        {page === 'dashboard' && <DashboardPage token={token} />}
+        {page === 'funds' && <FundsPage token={token} />}
+        {page === 'members' && <MembersPage token={token} />}
+        {page === 'payments' && <PaymentsPage token={token} />}
+        {page === 'reports' && <ReportsAndSettingsPage token={token} />}
+        {page === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
+        {page === 'collection_members' && <CollectionMembersPage token={token} />}
+        {page === 'collection_payments' && <CollectionPaymentsPage token={token} />}
+      </main>
+    </div>
+  );
+}
+

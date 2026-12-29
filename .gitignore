@@ -1,0 +1,14 @@
+.env
+.local_credentials.txt
+.venv/
+__pycache__/
+*.pyc
+chitfund.db
+storage/
+.pytest_cache/
+dist/
+node_modules/
+.dart_tool/
+mobile-app/build/
+.firebase/
+
