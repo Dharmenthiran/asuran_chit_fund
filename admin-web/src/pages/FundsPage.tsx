@@ -29,6 +29,7 @@ export function FundsPage({ token }: { token: string }) {
 
   // Photo import review
   const [importBatch, setImportBatch] = useState<any>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string>('');
 
   const load = () => {
@@ -91,6 +92,7 @@ export function FundsPage({ token }: { token: string }) {
   const handleUploadSchedulePhoto = async (file: File) => {
     setError('');
     setMsg('');
+    setUploadingPhoto(true);
     const fd = new FormData();
     fd.append('file', file);
     try {
@@ -119,7 +121,9 @@ export function FundsPage({ token }: { token: string }) {
           : [{ month_number: 1, due_date: null, installment_amount: '', discount_amount: null, prize_amount: null }],
       );
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Failed to upload or scan schedule photo.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -386,12 +390,19 @@ export function FundsPage({ token }: { token: string }) {
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
+            disabled={uploadingPhoto}
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               if (f) handleUploadSchedulePhoto(f);
             }}
             style={{ maxWidth: 340, marginBottom: 16 }}
           />
+          {uploadingPhoto && (
+            <div className="alert alert-warn" style={{ marginBottom: 12 }}>
+              Uploading & scanning schedule photo... please wait.
+            </div>
+          )}
 
           {importBatch && (
             <div className="split-review">

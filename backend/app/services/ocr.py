@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
 import shutil
@@ -17,6 +18,8 @@ _RAPID_OCR_INSTANCE: Any = None
 
 def _get_rapid_ocr():
     global _RAPID_OCR_INSTANCE
+    if os.getenv("DISABLE_RAPID_OCR", "").lower() in ("1", "true", "yes"):
+        return None
     if RapidOCR is None:
         return None
     if _RAPID_OCR_INSTANCE is None:
