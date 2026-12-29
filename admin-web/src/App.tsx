@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { BarChart3, CreditCard, Landmark, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { BarChart3, CreditCard, Download, Landmark, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
 import { apiFetch, clearApiCache } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
@@ -131,6 +131,15 @@ export default function App() {
             <CreditCard size={17} /> Payments
           </button>
           <div style={{ flex: 1 }} />
+          <a
+            href="https://github.com/Dharmenthiran/asuran_chit_fund/releases/latest/download/AsuranChitFund.apk"
+            target="_blank"
+            rel="noreferrer"
+            className="nav-btn"
+            style={{ textDecoration: 'none' }}
+          >
+            <Download size={17} /> Download App (.apk)
+          </a>
           <button className="nav-btn" onClick={handleLogout}>
             <LogOut size={17} /> Logout ({user.username})
           </button>
@@ -200,6 +209,15 @@ export default function App() {
         </button>
 
         <div style={{ flex: 1 }} />
+        <a
+          href="https://github.com/Dharmenthiran/asuran_chit_fund/releases/latest/download/AsuranChitFund.apk"
+          target="_blank"
+          rel="noreferrer"
+          className="nav-btn"
+          style={{ textDecoration: 'none' }}
+        >
+          <Download size={17} /> Download App (.apk)
+        </a>
         <button className="nav-btn" onClick={handleLogout}>
           <LogOut size={17} /> Logout ({user.username})
         </button>

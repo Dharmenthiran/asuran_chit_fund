@@ -11,4 +11,5 @@ node_modules/
 .dart_tool/
 mobile-app/build/
 .firebase/
+*.apk
 
