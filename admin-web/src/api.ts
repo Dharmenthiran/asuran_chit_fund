@@ -10,6 +10,23 @@ export function getApiBase(): string {
 
 export const API_BASE = getApiBase();
 
+export function suggestNextCode(existingCodes: string[], defaultPrefix: string): string {
+  let maxNum = 0;
+  let bestPrefix = defaultPrefix;
+  let padLen = 3;
+  for (const raw of existingCodes) {
+    const m = raw.trim().match(/^(.*?)(\d+)$/);
+    if (!m) continue;
+    const num = Number(m[2]);
+    if (num >= maxNum) {
+      maxNum = num;
+      bestPrefix = m[1] || defaultPrefix;
+      padLen = Math.max(padLen, m[2].length);
+    }
+  }
+  return `${bestPrefix}${String(maxNum + 1).padStart(padLen, '0')}`;
+}
+
 export function formatINR(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === '') return '—';
   const num = typeof value === 'number' ? value : Number(value);

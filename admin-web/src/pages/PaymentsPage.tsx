@@ -295,9 +295,9 @@ export function PaymentsPage({ token }: { token: string }) {
           notes: notes || null,
         }),
       });
+      setPayments((prev) => [created, ...prev]);
       setMsg(`Payment recorded. Receipt: ${created.receipt_number}`);
       setModalOpen(false);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -309,12 +309,12 @@ export function PaymentsPage({ token }: { token: string }) {
     setError('');
     setMsg('');
     try {
-      await apiFetch(`/admin/payments/${p.id}/notes`, token, {
+      const updated = await apiFetch<Payment>(`/admin/payments/${p.id}/notes`, token, {
         method: 'PATCH',
         body: JSON.stringify({ notes: nextNotes || null }),
       });
+      setPayments((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
       setMsg(`Notes updated for ${p.receipt_number}.`);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -330,8 +330,8 @@ export function PaymentsPage({ token }: { token: string }) {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
+      setPayments((prev) => prev.filter((x) => x.id !== p.id));
       setMsg(`Payment ${p.receipt_number} deleted.`);
-      load();
     } catch (err: any) {
       setError(err.message);
     }

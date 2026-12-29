@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { apiFetch } from '../api';
+import { apiFetch, suggestNextCode } from '../api';
 import { ChitFund, Member, UserSummary } from '../types';
 
 export function MembersPage({ token }: { token: string }) {
@@ -51,7 +51,7 @@ export function MembersPage({ token }: { token: string }) {
   const openAddModal = () => {
     setError('');
     setEditingMember(null);
-    setCode('');
+    setCode(suggestNextCode(members.map((m) => m.member_code), 'MEM'));
     setName('');
     setPhone('');
     setAddress('');
@@ -101,9 +101,10 @@ export function MembersPage({ token }: { token: string }) {
             password: memberPassword || null,
           }),
         });
-        setMembers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-        if (memberPassword) {
-          setSessionPasswords((prev) => ({ ...prev, [updated.id]: memberPassword }));
+        const nextPwd = updated.password ?? (memberPassword || sessionPasswords[updated.id] || null);
+        setMembers((prev) => prev.map((x) => (x.id === updated.id ? { ...updated, password: nextPwd } : x)));
+        if (nextPwd) {
+          setSessionPasswords((prev) => ({ ...prev, [updated.id]: nextPwd }));
           setRevealedRows((prev) => ({ ...prev, [updated.id]: true }));
         }
         setMsg(
@@ -124,9 +125,10 @@ export function MembersPage({ token }: { token: string }) {
             password: memberPassword || null,
           }),
         });
-        setMembers((prev) => [created, ...prev]);
-        if (memberPassword) {
-          setSessionPasswords((prev) => ({ ...prev, [created.id]: memberPassword }));
+        const nextPwd = created.password ?? (memberPassword || null);
+        setMembers((prev) => [{ ...created, password: nextPwd }, ...prev]);
+        if (nextPwd) {
+          setSessionPasswords((prev) => ({ ...prev, [created.id]: nextPwd }));
           setRevealedRows((prev) => ({ ...prev, [created.id]: true }));
         }
         setMsg(
@@ -294,8 +296,8 @@ export function MembersPage({ token }: { token: string }) {
                           </button>
                         </div>
                       ) : (
-                        <span style={{ fontFamily: 'monospace', color: 'var(--muted)' }} title="Legacy hashed password; edit or reset to store visible password">
-                          •••••••• (Hashed)
+                        <span style={{ color: 'var(--muted)' }}>
+                          Not set (Edit to set)
                         </span>
                       )
                     ) : (

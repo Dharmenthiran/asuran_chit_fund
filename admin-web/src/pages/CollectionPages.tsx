@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { apiFetch, formatINR } from '../api';
+import { apiFetch, formatINR, suggestNextCode } from '../api';
 
 interface CollectionMember {
   id: number;
@@ -158,7 +158,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
   const openAdd = () => {
     setError('');
     setEditing(null);
-    setCode('');
+    setCode(suggestNextCode(members.map((m) => m.member_code), 'CM'));
     setName('');
     setPhone('');
     setAddress('');

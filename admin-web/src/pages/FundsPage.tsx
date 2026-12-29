@@ -29,6 +29,29 @@ export function FundsPage({ token }: { token: string }) {
     setRows(defaultRows);
   };
 
+  const renumberAndSetRows = (nextRows: Installment[]) => {
+    const arranged = nextRows.map((r, i) => ({ ...r, month_number: i + 1 }));
+    setRows(arranged);
+    setDurationMonths(arranged.length > 0 ? String(arranged.length) : '');
+  };
+
+  const insertRowAt = (index: number) => {
+    const blank: Installment = {
+      month_number: index + 1,
+      due_date: null,
+      installment_amount: '',
+      discount_amount: null,
+      prize_amount: null,
+    };
+    const next = [...rows.slice(0, index), blank, ...rows.slice(index)];
+    renumberAndSetRows(next);
+  };
+
+  const removeRowAt = (index: number) => {
+    const next = rows.filter((_, i) => i !== index);
+    renumberAndSetRows(next);
+  };
+
   const downscaleImageForUpload = (file: File, maxDim = 800): Promise<File> =>
     new Promise((resolve) => {
       const img = new Image();
@@ -447,6 +470,7 @@ export function FundsPage({ token }: { token: string }) {
                   <th>Discount / Kasar (கசர் ₹)</th>
                   <th>Prize / Payout (பட்டுவாடா ₹)</th>
                   <th>Due Date</th>
+                  <th>Row Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -477,6 +501,11 @@ export function FundsPage({ token }: { token: string }) {
                       copy[idx].due_date = e.target.value || null;
                       setRows(copy);
                     }} /></td>
+                    <td className="row-gap">
+                      <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => insertRowAt(idx)} title="Insert row above">+ Above</button>
+                      <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => insertRowAt(idx + 1)} title="Insert row below">+ Below</button>
+                      <button type="button" className="btn btn-danger" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => removeRowAt(idx)} title="Remove row">×</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -590,6 +619,7 @@ export function FundsPage({ token }: { token: string }) {
                       <th>Installment (தவணை தொகை ₹)</th>
                       <th>Discount / Kasar (கசர் ₹)</th>
                       <th>Prize / Payout (பட்டுவாடா ₹)</th>
+                      <th>Row Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -607,6 +637,11 @@ export function FundsPage({ token }: { token: string }) {
                         <td><input type="number" step="0.01" value={r.prize_amount ?? ''} onChange={(e) => {
                           const c = [...rows]; c[idx].prize_amount = e.target.value || null; setRows(c);
                         }} /></td>
+                        <td className="row-gap">
+                          <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => insertRowAt(idx)} title="Insert row above">+ Above</button>
+                          <button type="button" className="btn" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => insertRowAt(idx + 1)} title="Insert row below">+ Below</button>
+                          <button type="button" className="btn btn-danger" style={{ padding: '4px 8px', fontSize: 11 }} onClick={() => removeRowAt(idx)} title="Remove row">×</button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
