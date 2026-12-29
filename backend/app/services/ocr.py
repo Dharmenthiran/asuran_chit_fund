@@ -23,7 +23,7 @@ def _get_rapid_ocr():
     if RapidOCR is None:
         return None
     if _RAPID_OCR_INSTANCE is None:
-        _RAPID_OCR_INSTANCE = RapidOCR()
+        _RAPID_OCR_INSTANCE = RapidOCR(use_cls=False)
     return _RAPID_OCR_INSTANCE
 
 
@@ -91,10 +91,21 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
         return None
     try:
         from PIL import Image
+        import io
 
         with Image.open(image_path) as im:
             img_w, img_h = im.size
-        result, _ = ocr(str(image_path))
+            max_dim = max(img_w, img_h)
+            if max_dim > 1600:
+                scale = 1600.0 / max_dim
+                new_size = (max(1, int(img_w * scale)), max(1, int(img_h * scale)))
+                resized = im.convert("RGB").resize(new_size, Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                resized.save(buf, format="JPEG", quality=90)
+                img_w, img_h = new_size
+                result, _ = ocr(buf.getvalue(), use_cls=False)
+            else:
+                result, _ = ocr(str(image_path), use_cls=False)
     except Exception:
         return None
 
