@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from sqlalchemy import select
 
 from app.config import settings
+from app.database import SessionLocal
+from app.models import User
 from app.routers import (
     admin_collections,
     admin_funds,
@@ -15,12 +21,42 @@ from app.routers import (
     auth,
     member_portal,
 )
+from app.security import hash_password
+
+
+def _ensure_initial_admin() -> None:
+    """Create a default ADMIN user on a brand-new empty database if none exists."""
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    username = os.getenv("INITIAL_ADMIN_USERNAME", "admin").strip().lower() or "admin"
+    password = os.getenv("INITIAL_ADMIN_PASSWORD", "12345")
+    with SessionLocal() as db:
+        has_admin = db.scalar(select(User.id).where(User.role == "ADMIN").limit(1))
+        if has_admin is None:
+            db.add(
+                User(
+                    username=username,
+                    password_hash=hash_password(password),
+                    role="ADMIN",
+                    member_id=None,
+                    is_active=True,
+                )
+            )
+            db.commit()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _ensure_initial_admin()
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.VERSION,
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=500)

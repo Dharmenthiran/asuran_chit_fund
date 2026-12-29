@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { BarChart3, CreditCard, Download, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, Users, X } from 'lucide-react';
+import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, Users, X } from 'lucide-react';
 import { apiFetch, clearApiCache } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
@@ -42,6 +42,7 @@ export default function App() {
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginErr, setLoginErr] = useState('');
 
   const handleLogin = async (e: FormEvent) => {
@@ -89,7 +90,35 @@ export default function App() {
           </div>
           <div style={{ marginBottom: 16 }}>
             <label>Password</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <div style={{ position: 'relative' }}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={{ paddingRight: 40 }}
+                required
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+                style={{
+                  position: 'absolute',
+                  right: 8,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                  padding: 4,
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
           <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} type="submit">
             Sign In
