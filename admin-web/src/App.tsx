@@ -132,7 +132,7 @@ export default function App() {
           </button>
           <div style={{ flex: 1 }} />
           <a
-            href="https://drive.google.com/drive/folders/1Q0G5MBte1i2dwX0GuP_AF228HraFccN6"
+            href="https://drive.google.com/uc?export=download&id=17JuSkPkT0qp4KRKvsRuykeNuGwImmgfo"
             target="_blank"
             rel="noreferrer"
             className="nav-btn"
@@ -220,7 +220,7 @@ export default function App() {
 
         <div style={{ flex: 1 }} />
         <a
-          href="https://drive.google.com/drive/folders/1Q0G5MBte1i2dwX0GuP_AF228HraFccN6"
+          href="https://drive.google.com/uc?export=download&id=17JuSkPkT0qp4KRKvsRuykeNuGwImmgfo"
           target="_blank"
           rel="noreferrer"
           className="nav-btn"
