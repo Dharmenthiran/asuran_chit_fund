@@ -29,6 +29,42 @@ export function clearApiCache(): void {
   GET_CACHE.clear();
 }
 
+function invalidateCacheForMutation(path: string): void {
+  if (path.includes('/payments')) {
+    for (const k of GET_CACHE.keys()) {
+      if (k.includes('/payments') || k.includes('/reports/dashboard') || k.includes('/admin/funds')) {
+        GET_CACHE.delete(k);
+      }
+    }
+    return;
+  }
+  if (path.includes('/collection')) {
+    for (const k of GET_CACHE.keys()) {
+      if (k.includes('/collection')) {
+        GET_CACHE.delete(k);
+      }
+    }
+    return;
+  }
+  if (path.includes('/members')) {
+    for (const k of GET_CACHE.keys()) {
+      if (k.includes('/members') || k.includes('/reports/dashboard') || k.includes('/admin/funds')) {
+        GET_CACHE.delete(k);
+      }
+    }
+    return;
+  }
+  if (path.includes('/funds') || path.includes('/imports')) {
+    for (const k of GET_CACHE.keys()) {
+      if (k.includes('/funds') || k.includes('/imports') || k.includes('/reports/dashboard')) {
+        GET_CACHE.delete(k);
+      }
+    }
+    return;
+  }
+  GET_CACHE.clear();
+}
+
 export async function apiFetch<T>(
   path: string,
   token: string | null,
@@ -38,7 +74,7 @@ export async function apiFetch<T>(
   const cacheKey = `${token ?? 'anon'}:${path}`;
 
   if (method !== 'GET') {
-    GET_CACHE.clear();
+    invalidateCacheForMutation(path);
   } else {
     const cached = GET_CACHE.get(cacheKey);
     if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import time
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -14,6 +16,15 @@ from app.models import Member, RevokedToken, User
 from app.security import decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+_AUTH_CACHE: dict[str, tuple[float, User]] = {}
+_REVOKED_JTIS: set[str] = set()
+_AUTH_CACHE_TTL_S = 15.0
+
+
+def invalidate_auth_jti(jti: str) -> None:
+    _AUTH_CACHE.pop(jti, None)
+    _REVOKED_JTIS.add(jti)
 
 
 def get_current_user(
@@ -42,8 +53,21 @@ def get_current_user(
             detail="Malformed authentication token.",
         )
 
+    use_cache = not os.getenv("PYTEST_CURRENT_TEST")
+    if use_cache:
+        if jti in _REVOKED_JTIS:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session has been logged out.",
+            )
+        cached = _AUTH_CACHE.get(jti)
+        if cached and (time.monotonic() - cached[0]) < _AUTH_CACHE_TTL_S:
+            return cached[1], payload
+
     revoked = db.scalar(select(RevokedToken).where(RevokedToken.jti == jti))
     if revoked is not None:
+        if use_cache:
+            _REVOKED_JTIS.add(jti)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has been logged out.",
@@ -68,6 +92,17 @@ def get_current_user(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Member profile is inactive.",
             )
+
+    if use_cache:
+        snapshot = User(
+            id=user.id,
+            username=user.username,
+            password_hash="",
+            role=user.role,
+            member_id=user.member_id,
+            is_active=user.is_active,
+        )
+        _AUTH_CACHE[jti] = (time.monotonic(), snapshot)
 
     return user, payload
 

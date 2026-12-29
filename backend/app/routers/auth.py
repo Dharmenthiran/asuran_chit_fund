@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user, token_expiry_from_payload
+from app.deps import get_current_user, invalidate_auth_jti, token_expiry_from_payload
 from app.models import Member, RevokedToken, User
 from app.schemas import ChangePasswordRequest, LoginRequest, LoginResponse, UserSummary
 from app.security import create_access_token, hash_password, verify_password
@@ -81,6 +81,7 @@ def logout(
         entity_id=user.id,
     )
     db.commit()
+    invalidate_auth_jti(jti)
     return {"message": "Logged out successfully."}
 
 
