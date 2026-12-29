@@ -96,12 +96,12 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
         with Image.open(image_path) as im:
             img_w, img_h = im.size
             max_dim = max(img_w, img_h)
-            if max_dim > 1600:
-                scale = 1600.0 / max_dim
+            if max_dim > 960:
+                scale = 960.0 / max_dim
                 new_size = (max(1, int(img_w * scale)), max(1, int(img_h * scale)))
                 resized = im.convert("RGB").resize(new_size, Image.Resampling.LANCZOS)
                 buf = io.BytesIO()
-                resized.save(buf, format="JPEG", quality=90)
+                resized.save(buf, format="JPEG", quality=85)
                 img_w, img_h = new_size
                 result, _ = ocr(buf.getvalue(), use_cls=False)
             else:

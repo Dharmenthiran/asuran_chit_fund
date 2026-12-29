@@ -35,7 +35,11 @@ def _build_engine(database_url: str):
             connect_args["auth_token"] = settings.TURSO_AUTH_TOKEN
     elif database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
-    engine_kwargs: dict = {"connect_args": connect_args, "pool_pre_ping": True, "future": True}
+    engine_kwargs: dict = {
+        "connect_args": connect_args,
+        "pool_pre_ping": not is_turso,
+        "future": True,
+    }
     if is_turso:
         engine_kwargs["pool_recycle"] = 60
     eng = create_engine(database_url, **engine_kwargs)
