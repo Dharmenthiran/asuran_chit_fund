@@ -217,17 +217,20 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
       <div className="card">
         <div className="row-between" style={{ marginBottom: 12 }}>
           <div>
-            <h3 style={{ margin: 0 }}>Automatic Backups</h3>
+            <h3 style={{ margin: 0 }}>Cloud & Local DB Backups</h3>
             {storage && (
               <div style={{ fontSize: 13, color: storage.near_limit ? 'var(--danger)' : 'var(--muted)', marginTop: 4 }}>
-                DB Storage: <strong>{storage.used_mb} MB</strong> / {storage.limit_mb} MB ({storage.percent_used}%)
+                Cloud DB (Supabase): <strong>{storage.used_mb} MB</strong> / {storage.limit_mb} MB ({storage.percent_used}%)
                 {' · '}Members: {storage.table_counts.members} · Funds: {storage.table_counts.chit_funds} · Payments: {storage.table_counts.payments}
               </div>
             )}
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+              Primary operations run on Cloud DB first; use Local DB Download to save an offline copy on your device.
+            </div>
           </div>
           <div className="row-gap">
             <button className="btn btn-primary" onClick={handleDownloadFullArchive}>
-              Download DB Backup (.zip)
+              Download Local DB (.zip)
             </button>
             {appliedBackup && (
               <button
@@ -333,7 +336,7 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                     {appliedBackup?.id === b.id ? 'Applied' : 'Apply / View'}
                   </button>
                   <button className="btn" onClick={() => handleDownloadSnapshot(b)}>
-                    Download
+                    Download Local DB (.json)
                   </button>
                 </td>
               </tr>
