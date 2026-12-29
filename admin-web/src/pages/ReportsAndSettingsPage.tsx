@@ -15,7 +15,6 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [selectedFundId, setSelectedFundId] = useState<number | ''>('');
   const [fundReport, setFundReport] = useState<any>(null);
   const [daily, setDaily] = useState<Array<{ payment_date: string; transaction_count: number; total_amount: string }>>([]);
-  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [backups, setBackups] = useState<BackupSummary[]>([]);
   const [storage, setStorage] = useState<{
     used_mb: number;
@@ -33,23 +32,20 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
     backup_name: string;
     payments: any[];
     collection_payments: any[];
-    audit_logs: any[];
   } | null>(null);
-  const [archiveTab, setArchiveTab] = useState<'payments' | 'collection_payments' | 'audit_logs'>('payments');
+  const [archiveTab, setArchiveTab] = useState<'payments' | 'collection_payments'>('payments');
   const [archiveSearch, setArchiveSearch] = useState('');
 
   const loadAll = async () => {
     try {
-      const [f, d, a, b, s] = await Promise.all([
+      const [f, d, b, s] = await Promise.all([
         apiFetch<ChitFund[]>('/admin/funds', token),
         apiFetch<any[]>('/admin/reports/daily-collections', token),
-        apiFetch<any[]>('/admin/audit-logs?limit=50', token),
         apiFetch<BackupSummary[]>('/admin/backups', token),
         apiFetch<any>('/admin/backups/storage-usage', token),
       ]);
       setFunds(f);
       setDaily(d);
-      setAuditLogs(a);
       setBackups(b);
       setStorage(s);
     } catch (e: any) {
@@ -95,7 +91,6 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
         backup_name: res.backup_name,
         payments: res.snapshot_data?.payments ?? [],
         collection_payments: res.snapshot_data?.collection_payments ?? [],
-        audit_logs: res.snapshot_data?.audit_logs ?? [],
       });
       setArchiveTab('payments');
       setArchiveSearch('');
@@ -235,32 +230,16 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
               >
                 Collection Payments ({appliedBackup.collection_payments.length})
               </button>
-              <button
-                className={`btn ${archiveTab === 'audit_logs' ? 'btn-primary' : ''}`}
-                onClick={() => setArchiveTab('audit_logs')}
-              >
-                Audit Logs ({appliedBackup.audit_logs.length})
-              </button>
             </div>
             <table>
               <thead>
                 <tr>
-                  {archiveTab === 'audit_logs' ? (
-                    <>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Entity</th>
-                    </>
-                  ) : (
-                    <>
-                      <th>Receipt</th>
-                      <th>Date</th>
-                      <th>Method</th>
-                      <th className="num">Amount</th>
-                      <th>Status</th>
-                      <th>Notes</th>
-                    </>
-                  )}
+                  <th>Receipt</th>
+                  <th>Date</th>
+                  <th>Method</th>
+                  <th className="num">Amount</th>
+                  <th>Status</th>
+                  <th>Notes</th>
                 </tr>
               </thead>
               <tbody>
@@ -271,24 +250,16 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                       : JSON.stringify(row).toLowerCase().includes(archiveSearch.trim().toLowerCase()),
                   )
                   .slice(0, 100)
-                  .map((row: any, idx: number) =>
-                    archiveTab === 'audit_logs' ? (
-                      <tr key={idx}>
-                        <td>{row.created_at}</td>
-                        <td><span className="badge badge-blue">{row.action}</span></td>
-                        <td>{row.entity_type} #{row.entity_id}</td>
-                      </tr>
-                    ) : (
-                      <tr key={idx}>
-                        <td>{row.receipt_number}</td>
-                        <td>{row.payment_date}</td>
-                        <td>{row.payment_method}</td>
-                        <td className="num">{formatINR(row.amount)}</td>
-                        <td>{row.status}</td>
-                        <td>{row.notes ?? '—'}</td>
-                      </tr>
-                    ),
-                  )}
+                  .map((row: any, idx: number) => (
+                    <tr key={idx}>
+                      <td>{row.receipt_number}</td>
+                      <td>{row.payment_date}</td>
+                      <td>{row.payment_method}</td>
+                      <td className="num">{formatINR(row.amount)}</td>
+                      <td>{row.status}</td>
+                      <td>{row.notes ?? '—'}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
@@ -319,30 +290,6 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
                     {appliedBackup?.id === b.id ? 'Applied' : 'Apply / View'}
                   </button>
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="card">
-        <h3>Immutable Audit Log (Latest 50)</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Actor ID</th>
-              <th>Action</th>
-              <th>Entity</th>
-            </tr>
-          </thead>
-          <tbody>
-            {auditLogs.map((log) => (
-              <tr key={log.id}>
-                <td>{new Date(log.created_at).toLocaleString()}</td>
-                <td>{log.actor_user_id ?? 'System'}</td>
-                <td><span className="badge badge-blue">{log.action}</span></td>
-                <td>{log.entity_type} #{log.entity_id}</td>
               </tr>
             ))}
           </tbody>

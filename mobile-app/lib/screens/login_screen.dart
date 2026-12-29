@@ -78,7 +78,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 4),
                     const Text(
-                      'Member Portal (Read-Only)',
+                      'Admin & Member Portal',
                       style: TextStyle(color: Colors.grey),
                       textAlign: TextAlign.center,
                     ),

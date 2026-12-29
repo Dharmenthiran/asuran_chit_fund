@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import AuditLog
 
 
@@ -32,7 +33,11 @@ def record_audit(
     entity_id: str | int,
     before_data: dict[str, Any] | None = None,
     after_data: dict[str, Any] | None = None,
-) -> AuditLog:
+) -> AuditLog | None:
+    # Skip writing audit_logs on cloud PostgreSQL to conserve Supabase free-tier storage;
+    # mobile devices maintain full audit logs in their local SQLite database.
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return None
     entry = AuditLog(
         actor_user_id=actor_user_id,
         action=action,

@@ -10,10 +10,10 @@ void main() {
     expect(formatInr(null), '—');
   });
 
-  testWidgets('AsuranMemberApp renders Member login screen', (WidgetTester tester) async {
+  testWidgets('AsuranMemberApp renders Admin & Member login screen', (WidgetTester tester) async {
     await tester.pumpWidget(const AsuranMemberApp());
     expect(find.text('Asuran Chit Fund'), findsOneWidget);
-    expect(find.text('Member Portal (Read-Only)'), findsOneWidget);
+    expect(find.text('Admin & Member Portal'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
   });
 }
