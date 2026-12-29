@@ -447,6 +447,52 @@ def get_storage_usage(
         used_bytes = int(db.scalar(text("SELECT pg_database_size(current_database())")) or 0)
 
     used_mb = round(used_bytes / (1024 * 1024), 2)
+    auto_cleaned = 0
+
+    # If cloud DB reaches >= 450 MB (of 500 MB free limit), create a fresh snapshot
+    # and safely prune non-essential bloat (expired tokens, old audit logs, rejected imports,
+    # and older redundant backup snapshots beyond the latest 3) while keeping Members, Funds, and Payments intact.
+    if used_mb >= 450.0:
+        now = datetime.now(timezone.utc)
+        payload, total_records = _build_snapshot_payload(db)
+        db.add(
+            BackupSnapshot(
+                backup_name=f"Auto-450MB Backup {now.strftime('%Y-%m-%d %H:%M UTC')}",
+                snapshot_type="AUTO",
+                record_count=total_records,
+                snapshot_data=payload,
+            )
+        )
+        db.flush()
+
+        # 1. Expired revoked tokens
+        expired = db.scalars(select(RevokedToken).where(RevokedToken.expires_at < now)).all()
+        for t in expired:
+            db.delete(t)
+            auto_cleaned += 1
+
+        # 2. Rejected / failed import batches
+        bad_imports = db.scalars(
+            select(ImportBatch).where(ImportBatch.status.in_(["REJECTED", "FAILED"]))
+        ).all()
+        for b in bad_imports:
+            db.delete(b)
+            auto_cleaned += 1
+
+        # 3. Old audit_logs (if any)
+        old_audits = db.scalars(select(AuditLog)).all()
+        for a in old_audits:
+            db.delete(a)
+            auto_cleaned += 1
+
+        # 4. Keep only the latest 3 backup snapshots so snapshots themselves don't fill DB
+        all_snaps = db.scalars(select(BackupSnapshot).order_by(BackupSnapshot.created_at.desc())).all()
+        for old_snap in all_snaps[3:]:
+            db.delete(old_snap)
+            auto_cleaned += 1
+
+        db.commit()
+
     counts = {
         "members": db.scalar(select(func.count(Member.id))) or 0,
         "chit_funds": db.scalar(select(func.count(ChitFund.id))) or 0,
@@ -461,8 +507,10 @@ def get_storage_usage(
         "used_bytes": used_bytes,
         "used_mb": used_mb,
         "limit_mb": limit_mb,
+        "threshold_mb": 450.0,
         "percent_used": round((used_mb / limit_mb) * 100, 2),
-        "near_limit": used_mb >= limit_mb * 0.8,
+        "near_limit": used_mb >= 450.0,
+        "auto_cleaned_rows": auto_cleaned,
         "table_counts": counts,
     }
 

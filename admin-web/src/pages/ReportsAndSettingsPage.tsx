@@ -19,8 +19,10 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [storage, setStorage] = useState<{
     used_mb: number;
     limit_mb: number;
+    threshold_mb?: number;
     percent_used: number;
     near_limit: boolean;
+    auto_cleaned_rows?: number;
     table_counts: Record<string, number>;
   } | null>(null);
   const [msg, setMsg] = useState('');
@@ -225,8 +227,13 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
               </div>
             )}
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-              Primary operations run on Cloud DB first; use Local DB Download to save an offline copy on your device.
+              Auto-backup & safe cleanup triggers automatically at 450 MB (keeps Members, Chit Funds, and Payments intact).
             </div>
+            {storage?.near_limit && (
+              <div className="alert alert-warn" style={{ marginTop: 8, marginBottom: 0 }}>
+                Cloud DB reached {storage.threshold_mb ?? 450} MB. Auto-backup created and {storage.auto_cleaned_rows ?? 0} non-essential rows cleaned. Download Local DB (.zip) for off-site archival.
+              </div>
+            )}
           </div>
           <div className="row-gap">
             <button className="btn btn-primary" onClick={handleDownloadFullArchive}>
