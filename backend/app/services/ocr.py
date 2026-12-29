@@ -196,8 +196,8 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
             elif rel_x >= 0.65 and val >= 1000:
                 prize_val = num_str
 
-        # A valid schedule row has at least an installment amount, and usually either a prize or is Month 1
-        if inst_val is not None:
+        # A valid schedule row has an installment amount and either a month number, discount, or prize
+        if inst_val is not None and (month_val is not None or disc_val is not None or prize_val is not None):
             candidate_rows.append(
                 {
                     "month_number": month_val,
@@ -209,11 +209,14 @@ def _extract_schedule_rapidocr(image_path: Path) -> dict[str, Any] | None:
                 }
             )
 
-    # Filter out header misreads at top and footer "Total / மொத்தம்" row at bottom
+    # Filter out header misreads at top (too high, or way below median like 566) and footer "Total" row at bottom
     if len(candidate_rows) >= 3:
         inst_nums = [float(r["installment_amount"]) for r in candidate_rows]
         med = statistics.median(inst_nums)
-        while candidate_rows and float(candidate_rows[0]["installment_amount"]) > med * 2.2:
+        while candidate_rows and (
+            float(candidate_rows[0]["installment_amount"]) > med * 2.2
+            or float(candidate_rows[0]["installment_amount"]) < med * 0.45
+        ):
             candidate_rows.pop(0)
         while candidate_rows and float(candidate_rows[-1]["installment_amount"]) > med * 2.2:
             candidate_rows.pop()
