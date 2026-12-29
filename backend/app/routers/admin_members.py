@@ -4,7 +4,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import require_admin
@@ -95,7 +95,14 @@ def list_members(
     search: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
 ):
-    stmt = select(Member).order_by(Member.created_at.desc())
+    stmt = (
+        select(Member)
+        .options(
+            selectinload(Member.user),
+            selectinload(Member.fund_assignments).selectinload(FundMember.fund),
+        )
+        .order_by(Member.created_at.desc())
+    )
     if status_filter:
         stmt = stmt.where(Member.status == status_filter)
     if search:

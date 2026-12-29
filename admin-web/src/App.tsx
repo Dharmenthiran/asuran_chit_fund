@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { BarChart3, CreditCard, Landmark, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
-import { apiFetch } from './api';
+import { apiFetch, clearApiCache } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
 import { MembersPage } from './pages/MembersPage';
@@ -70,6 +70,7 @@ export default function App() {
     }
     localStorage.removeItem('cf_token');
     localStorage.removeItem('cf_user');
+    clearApiCache();
     setToken(null);
     setUser(null);
   };

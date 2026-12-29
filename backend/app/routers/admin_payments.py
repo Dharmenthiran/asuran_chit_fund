@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import require_admin
@@ -52,7 +52,15 @@ def list_payments(
     member_id: Optional[int] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
 ):
-    stmt = select(Payment).order_by(Payment.payment_date.desc(), Payment.id.desc())
+    stmt = (
+        select(Payment)
+        .options(
+            selectinload(Payment.fund),
+            selectinload(Payment.member),
+            selectinload(Payment.installment),
+        )
+        .order_by(Payment.payment_date.desc(), Payment.id.desc())
+    )
     if fund_id is not None:
         stmt = stmt.where(Payment.fund_id == fund_id)
     if member_id is not None:

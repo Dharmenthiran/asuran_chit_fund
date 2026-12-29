@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import require_admin
@@ -109,7 +109,10 @@ def admin_dashboard(
         select(ChitFund).order_by(ChitFund.created_at.desc()).limit(5)
     ).all()
     recent_payments = db.scalars(
-        select(Payment).order_by(Payment.created_at.desc()).limit(8)
+        select(Payment)
+        .options(selectinload(Payment.fund), selectinload(Payment.member))
+        .order_by(Payment.created_at.desc())
+        .limit(8)
     ).all()
 
     return {
@@ -118,7 +121,24 @@ def admin_dashboard(
         "total_payment_entries": total_payment_entries,
         "total_amount_collected": str(total_collected),
         "total_pending_amount": total_pending,
-        "recent_funds": [_fund_to_out(db, f).model_dump() for f in recent_funds],
+        "recent_funds": [
+            ChitFundOut(
+                id=f.id,
+                fund_code=f.fund_code,
+                name=f.name,
+                total_value=f.total_value,
+                member_limit=f.member_limit,
+                duration_months=f.duration_months,
+                start_date=f.start_date,
+                status=f.status,
+                description=f.description,
+                created_at=f.created_at,
+                updated_at=f.updated_at,
+                assigned_member_count=0,
+                installments_count=0,
+            ).model_dump()
+            for f in recent_funds
+        ],
         "recent_payments": [
             {
                 "id": p.id,
@@ -151,7 +171,41 @@ def list_funds(
         pattern = f"%{search.strip()}%"
         stmt = stmt.where((ChitFund.name.ilike(pattern)) | (ChitFund.fund_code.ilike(pattern)))
     funds = db.scalars(stmt).all()
-    return [_fund_to_out(db, f) for f in funds]
+    if not funds:
+        return []
+    fund_ids = [f.id for f in funds]
+    member_counts = dict(
+        db.execute(
+            select(FundMember.fund_id, func.count(FundMember.id))
+            .where(FundMember.fund_id.in_(fund_ids), FundMember.status == "ACTIVE")
+            .group_by(FundMember.fund_id)
+        ).all()
+    )
+    inst_counts = dict(
+        db.execute(
+            select(FundInstallment.fund_id, func.count(FundInstallment.id))
+            .where(FundInstallment.fund_id.in_(fund_ids))
+            .group_by(FundInstallment.fund_id)
+        ).all()
+    )
+    return [
+        ChitFundOut(
+            id=f.id,
+            fund_code=f.fund_code,
+            name=f.name,
+            total_value=f.total_value,
+            member_limit=f.member_limit,
+            duration_months=f.duration_months,
+            start_date=f.start_date,
+            status=f.status,
+            description=f.description,
+            created_at=f.created_at,
+            updated_at=f.updated_at,
+            assigned_member_count=member_counts.get(f.id, 0),
+            installments_count=inst_counts.get(f.id, 0),
+        )
+        for f in funds
+    ]
 
 
 def _validate_installments(duration_months: int, installments: list[InstallmentInput]) -> None:

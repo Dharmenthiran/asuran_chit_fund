@@ -22,11 +22,30 @@ export function formatINR(value: string | number | null | undefined): string {
   }).format(num);
 }
 
+const GET_CACHE = new Map<string, { data: unknown; ts: number }>();
+const CACHE_TTL_MS = 60_000;
+
+export function clearApiCache(): void {
+  GET_CACHE.clear();
+}
+
 export async function apiFetch<T>(
   path: string,
   token: string | null,
   init: RequestInit = {},
 ): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const cacheKey = `${token ?? 'anon'}:${path}`;
+
+  if (method !== 'GET') {
+    GET_CACHE.clear();
+  } else {
+    const cached = GET_CACHE.get(cacheKey);
+    if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+      return cached.data as T;
+    }
+  }
+
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -44,7 +63,11 @@ export async function apiFetch<T>(
     throw new Error(detail);
   }
   if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  const data = (await res.json()) as T;
+  if (method === 'GET') {
+    GET_CACHE.set(cacheKey, { data, ts: Date.now() });
+  }
+  return data;
 }
 
 export async function fetchPrivateImageUrl(docId: number, token: string): Promise<string> {
