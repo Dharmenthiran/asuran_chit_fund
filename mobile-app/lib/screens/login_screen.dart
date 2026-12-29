@@ -64,6 +64,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset('assets/logo.png', width: 72, height: 72, fit: BoxFit.cover),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     const Text(
                       'Asuran Chit Fund',
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),

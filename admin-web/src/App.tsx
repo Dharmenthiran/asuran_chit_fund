@@ -79,8 +79,9 @@ export default function App() {
     return (
       <div className="login-wrap">
         <form className="login-box" onSubmit={handleLogin}>
-          <h2 style={{ marginTop: 0 }}>Asuran Chit Fund</h2>
-          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Sign In (Admin or Member)</p>
+          <img src="/logo.png" alt="Asuran Chits Logo" className="login-logo" />
+          <h2 style={{ marginTop: 0, textAlign: 'center' }}>Asuran Chit Fund</h2>
+          <p style={{ color: 'var(--muted)', fontSize: 13, textAlign: 'center' }}>Sign In (Admin or Member)</p>
           {loginErr && <div className="alert alert-error">{loginErr}</div>}
           <div style={{ marginBottom: 12 }}>
             <label>Username</label>
@@ -103,13 +104,19 @@ export default function App() {
     return (
       <div className="layout">
         <div className="mobile-header">
-          <strong>Asuran Chit Fund</strong>
+          <div className="row-gap">
+            <img src="/logo.png" alt="Logo" className="mobile-brand-logo" />
+            <strong>Asuran Chit Fund</strong>
+          </div>
           <button className="menu-toggle" onClick={() => setMenuOpen((v) => !v)}>
             {menuOpen ? <X size={16} /> : <Menu size={16} />} Menu
           </button>
         </div>
         <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-          <div className="brand">Asuran Chit Fund</div>
+          <div className="brand">
+            <img src="/logo.png" alt="Logo" className="brand-logo" />
+            <span>Asuran Chit Fund</span>
+          </div>
           <div className="nav-section">Chit Member</div>
           <button
             className={`nav-btn ${mPage === 'member_dashboard' ? 'active' : ''}`}
@@ -142,13 +149,19 @@ export default function App() {
   return (
     <div className="layout">
       <div className="mobile-header">
-        <strong>Asuran Chit Fund</strong>
+        <div className="row-gap">
+          <img src="/logo.png" alt="Logo" className="mobile-brand-logo" />
+          <strong>Asuran Chit Fund</strong>
+        </div>
         <button className="menu-toggle" onClick={() => setMenuOpen((v) => !v)}>
           {menuOpen ? <X size={16} /> : <Menu size={16} />} Menu
         </button>
       </div>
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        <div className="brand">Asuran Chit Fund</div>
+        <div className="brand">
+          <img src="/logo.png" alt="Logo" className="brand-logo" />
+          <span>Asuran Chit Fund</span>
+        </div>
         <div className="nav-section">Chit</div>
         <button className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
           <LayoutDashboard size={17} /> Dashboard
