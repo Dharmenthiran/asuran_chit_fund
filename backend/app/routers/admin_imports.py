@@ -36,48 +36,57 @@ def upload_fund_schedule_image(
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile = File(...),
 ):
-    storage_key, original_name, mime_type, file_size = validate_and_save_image(file)
-    doc = SourceDocument(
-        document_type="FUND_SCHEDULE",
-        storage_key=storage_key,
-        original_filename=original_name,
-        mime_type=mime_type,
-        file_size=file_size,
-        uploaded_by=admin.id,
-    )
-    db.add(doc)
-    db.flush()
+    try:
+        storage_key, original_name, mime_type, file_size = validate_and_save_image(file)
+        doc = SourceDocument(
+            document_type="FUND_SCHEDULE",
+            storage_key=storage_key,
+            original_filename=original_name,
+            mime_type=mime_type,
+            file_size=file_size,
+            uploaded_by=admin.id,
+        )
+        db.add(doc)
+        db.flush()
 
-    extracted = extract_fund_schedule(resolve_document_path(storage_key))
-    batch = ImportBatch(
-        source_document_id=doc.id,
-        batch_type="FUND_SCHEDULE",
-        status="NEEDS_REVIEW",
-        extracted_data=extracted,
-    )
-    db.add(batch)
-    db.flush()
+        extracted = extract_fund_schedule(resolve_document_path(storage_key))
+        batch = ImportBatch(
+            source_document_id=doc.id,
+            batch_type="FUND_SCHEDULE",
+            status="NEEDS_REVIEW",
+            extracted_data=extracted,
+        )
+        db.add(batch)
+        db.flush()
 
-    record_audit(
-        db,
-        actor_user_id=admin.id,
-        action="IMPORT_BATCH_CREATED",
-        entity_type="ImportBatch",
-        entity_id=batch.id,
-        after_data={"batch_type": "FUND_SCHEDULE", "source_document_id": doc.id},
-    )
-    db.commit()
-    db.refresh(batch)
-    return ImportBatchOut(
-        id=batch.id,
-        source_document_id=batch.source_document_id,
-        batch_type=batch.batch_type,
-        status=batch.status,
-        extracted_data=batch.extracted_data,
-        reviewed_by=batch.reviewed_by,
-        reviewed_at=batch.reviewed_at,
-        created_at=batch.created_at,
-    )
+        record_audit(
+            db,
+            actor_user_id=admin.id,
+            action="IMPORT_BATCH_CREATED",
+            entity_type="ImportBatch",
+            entity_id=batch.id,
+            after_data={"batch_type": "FUND_SCHEDULE", "source_document_id": doc.id},
+        )
+        db.commit()
+        db.refresh(batch)
+        return ImportBatchOut(
+            id=batch.id,
+            source_document_id=batch.source_document_id,
+            batch_type=batch.batch_type,
+            status=batch.status,
+            extracted_data=batch.extracted_data,
+            reviewed_by=batch.reviewed_by,
+            reviewed_at=batch.reviewed_at,
+            created_at=batch.created_at,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Schedule upload failed ({type(exc).__name__}): {exc}",
+        ) from exc
 
 
 @router.post("/imports/payment-ledger", response_model=ImportBatchOut, status_code=status.HTTP_201_CREATED)
