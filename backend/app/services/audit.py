@@ -34,9 +34,9 @@ def record_audit(
     before_data: dict[str, Any] | None = None,
     after_data: dict[str, Any] | None = None,
 ) -> AuditLog | None:
-    # Skip writing audit_logs on cloud PostgreSQL to conserve Supabase free-tier storage;
+    # Skip writing audit_logs on cloud databases (PostgreSQL / Turso) to conserve storage;
     # mobile devices maintain full audit logs in their local SQLite database.
-    if not settings.DATABASE_URL.startswith("sqlite"):
+    if not settings.DATABASE_URL.startswith("sqlite:///"):
         return None
     entry = AuditLog(
         actor_user_id=actor_user_id,

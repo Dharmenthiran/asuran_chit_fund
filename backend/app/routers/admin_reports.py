@@ -442,24 +442,31 @@ def get_storage_usage(
     db: Annotated[Session, Depends(get_db)],
 ):
     limit_mb = 500.0
+    threshold_mb = 450.0
     used_bytes = 0
     if settings.DATABASE_URL.startswith("sqlite:///"):
         db_path = Path(settings.DATABASE_URL.replace("sqlite:///", "", 1))
         if db_path.exists():
             used_bytes = db_path.stat().st_size
+    elif settings.DATABASE_URL.startswith(("libsql://", "sqlite+libsql://")):
+        limit_mb = 5120.0
+        threshold_mb = 4608.0
+        page_count = int(db.scalar(text("PRAGMA page_count")) or 0)
+        page_size = int(db.scalar(text("PRAGMA page_size")) or 0)
+        used_bytes = page_count * page_size
     else:
         used_bytes = int(db.scalar(text("SELECT pg_database_size(current_database())")) or 0)
 
     used_mb = round(used_bytes / (1024 * 1024), 2)
     auto_cleaned = 0
 
-    # If cloud DB reaches >= 450 MB (of 500 MB free limit), create a fresh snapshot
-    # and safely prune non-essential bloat (expired tokens, old audit logs, rejected imports,
-    # and older redundant backup snapshots beyond the latest 3) while keeping Members, Funds, and Payments intact.
-    if used_mb >= 450.0:
+    # If cloud DB reaches the threshold (450 MB on Supabase 500 MB, or 4.5 GB on Turso 5 GB),
+    # create a fresh snapshot, push to Google Drive, and safely prune non-essential bloat
+    # while keeping Members, Funds, and Payments intact.
+    if used_mb >= threshold_mb:
         now = datetime.now(timezone.utc)
         payload, total_records = _build_snapshot_payload(db)
-        bname = f"Auto-450MB Backup {now.strftime('%Y-%m-%d %H:%M UTC')}"
+        bname = f"Auto-Limit Backup {now.strftime('%Y-%m-%d %H:%M UTC')}"
         db.add(
             BackupSnapshot(
                 backup_name=bname,
@@ -513,9 +520,9 @@ def get_storage_usage(
         "used_bytes": used_bytes,
         "used_mb": used_mb,
         "limit_mb": limit_mb,
-        "threshold_mb": 450.0,
+        "threshold_mb": threshold_mb,
         "percent_used": round((used_mb / limit_mb) * 100, 2),
-        "near_limit": used_mb >= 450.0,
+        "near_limit": used_mb >= threshold_mb,
         "auto_cleaned_rows": auto_cleaned,
         "gdrive_configured": bool(settings.GDRIVE_WEBHOOK_URL),
         "table_counts": counts,

@@ -8,21 +8,35 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.config import settings
 
 
+def _is_turso_url(url: str) -> bool:
+    return url.startswith("libsql://") or url.startswith("sqlite+libsql://")
+
+
 def _normalize_db_url(url: str) -> str:
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://") :]
     if url.startswith("postgresql://"):
         return "postgresql+psycopg://" + url[len("postgresql://") :]
+    if url.startswith("libsql://"):
+        normalized = "sqlite+" + url
+        if "secure=" not in normalized:
+            sep = "&" if "?" in normalized else "?"
+            normalized = f"{normalized}{sep}secure=true"
+        return normalized
     return url
 
 
 def _build_engine(database_url: str):
     database_url = _normalize_db_url(database_url)
     connect_args = {}
-    if database_url.startswith("sqlite"):
+    is_turso = _is_turso_url(database_url)
+    if is_turso:
+        if settings.TURSO_AUTH_TOKEN:
+            connect_args["auth_token"] = settings.TURSO_AUTH_TOKEN
+    elif database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     eng = create_engine(database_url, connect_args=connect_args, pool_pre_ping=True, future=True)
-    if database_url.startswith("sqlite"):
+    if database_url.startswith("sqlite") and not is_turso:
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection, connection_record):
             cursor = dbapi_connection.cursor()

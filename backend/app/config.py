@@ -12,10 +12,12 @@ class Settings:
     APP_NAME: str = "Asuran Chit Fund Management API"
     VERSION: str = "1.0.0"
 
-    DATABASE_URL: str = os.getenv(
-        "DATABASE_URL",
-        f"sqlite:///{(BASE_DIR / 'chitfund.db').as_posix()}",
+    DATABASE_URL: str = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("TURSO_DATABASE_URL")
+        or f"sqlite:///{(BASE_DIR / 'chitfund.db').as_posix()}"
     )
+    TURSO_AUTH_TOKEN: str = os.getenv("TURSO_AUTH_TOKEN", "").strip()
 
     # In production, set CHITFUND_SECRET_KEY via environment variable.
     SECRET_KEY: str = os.getenv(
