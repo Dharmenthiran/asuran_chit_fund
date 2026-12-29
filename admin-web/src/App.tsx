@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { BarChart3, CreditCard, Download, Landmark, LayoutDashboard, LogOut, Menu, Users, X } from 'lucide-react';
+import { BarChart3, CreditCard, Download, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, Users, X } from 'lucide-react';
 import { apiFetch, clearApiCache } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
@@ -147,6 +147,16 @@ export default function App() {
         <main className="main">
           <div className="topbar">
             <h1>{mPage === 'member_dashboard' ? 'My Chit Dashboard' : 'My Payments & Export'}</h1>
+            <button
+              className="btn"
+              onClick={() => {
+                clearApiCache();
+                window.location.reload();
+              }}
+              title="Refresh latest data & UI"
+            >
+              <RefreshCw size={15} /> Refresh
+            </button>
           </div>
           {mPage === 'member_dashboard' && <MemberDashboardPage token={token} />}
           {mPage === 'member_payments' && <MemberPaymentsPage token={token} memberName={user.username} />}
@@ -234,6 +244,16 @@ export default function App() {
             {page === 'collection_members' && 'Collection — Members'}
             {page === 'collection_payments' && 'Collection — Payments'}
           </h1>
+          <button
+            className="btn"
+            onClick={() => {
+              clearApiCache();
+              window.location.reload();
+            }}
+            title="Refresh latest data & UI"
+          >
+            <RefreshCw size={15} /> Refresh
+          </button>
         </div>
         {page === 'dashboard' && <DashboardPage token={token} />}
         {page === 'funds' && <FundsPage token={token} />}
