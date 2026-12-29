@@ -14,7 +14,7 @@ import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -23,10 +23,14 @@ from app.deps import require_admin
 from app.models import (
     AuditLog,
     ChitFund,
+    CollectionMember,
+    CollectionPayment,
     FundInstallment,
     FundMember,
+    ImportBatch,
     Member,
     Payment,
+    RevokedToken,
     SourceDocument,
     User,
 )
@@ -337,4 +341,158 @@ def verify_backup_restore(
         "restored_tables_count": tables_count,
         "message": "Backup archive verified and test-restored cleanly." if integrity_ok else "Integrity check failed.",
     }
+
+
+@router.get("/backups/storage-usage")
+def get_storage_usage(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    limit_mb = 500.0
+    used_bytes = 0
+    if settings.DATABASE_URL.startswith("sqlite:///"):
+        db_path = Path(settings.DATABASE_URL.replace("sqlite:///", "", 1))
+        if db_path.exists():
+            used_bytes = db_path.stat().st_size
+    else:
+        used_bytes = int(db.scalar(text("SELECT pg_database_size(current_database())")) or 0)
+
+    used_mb = round(used_bytes / (1024 * 1024), 2)
+    counts = {
+        "members": db.scalar(select(func.count(Member.id))) or 0,
+        "chit_funds": db.scalar(select(func.count(ChitFund.id))) or 0,
+        "payments": db.scalar(select(func.count(Payment.id))) or 0,
+        "collection_members": db.scalar(select(func.count(CollectionMember.id))) or 0,
+        "collection_payments": db.scalar(select(func.count(CollectionPayment.id))) or 0,
+        "audit_logs": db.scalar(select(func.count(AuditLog.id))) or 0,
+        "import_batches": db.scalar(select(func.count(ImportBatch.id))) or 0,
+        "revoked_tokens": db.scalar(select(func.count(RevokedToken.id))) or 0,
+    }
+    return {
+        "used_bytes": used_bytes,
+        "used_mb": used_mb,
+        "limit_mb": limit_mb,
+        "percent_used": round((used_mb / limit_mb) * 100, 2),
+        "near_limit": used_mb >= limit_mb * 0.8,
+        "table_counts": counts,
+    }
+
+
+@router.get("/backups/export-history-archive")
+def export_history_archive_zip(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    """
+    Export transactional/historical tables (payments, collection_payments, audit_logs, import_batches)
+    into a downloadable ZIP archive for off-site backup (e.g. Google Drive / Gmail),
+    while keeping Member & Chit Fund master tables intact in the database.
+    """
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    buf = io.BytesIO()
+
+    payments = db.scalars(select(Payment).order_by(Payment.id)).all()
+    col_payments = db.scalars(select(CollectionPayment).order_by(CollectionPayment.id)).all()
+    audit_logs = db.scalars(select(AuditLog).order_by(AuditLog.id)).all()
+    imports = db.scalars(select(ImportBatch).order_by(ImportBatch.id)).all()
+
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "payments.json",
+            json.dumps(
+                [
+                    {
+                        "id": p.id,
+                        "receipt_number": p.receipt_number,
+                        "fund_id": p.fund_id,
+                        "member_id": p.member_id,
+                        "installment_id": p.installment_id,
+                        "payment_date": p.payment_date.isoformat(),
+                        "amount": str(p.amount),
+                        "payment_method": p.payment_method,
+                        "reference_number": p.reference_number,
+                        "status": p.status,
+                        "notes": p.notes,
+                        "created_at": p.created_at.isoformat(),
+                    }
+                    for p in payments
+                ],
+                indent=2,
+            ),
+        )
+        zf.writestr(
+            "collection_payments.json",
+            json.dumps(
+                [
+                    {
+                        "id": p.id,
+                        "receipt_number": p.receipt_number,
+                        "collection_member_id": p.collection_member_id,
+                        "payment_date": p.payment_date.isoformat(),
+                        "amount": str(p.amount),
+                        "payment_method": p.payment_method,
+                        "status": p.status,
+                        "notes": p.notes,
+                        "created_at": p.created_at.isoformat(),
+                    }
+                    for p in col_payments
+                ],
+                indent=2,
+            ),
+        )
+        zf.writestr(
+            "audit_logs.json",
+            json.dumps(
+                [
+                    {
+                        "id": a.id,
+                        "actor_user_id": a.actor_user_id,
+                        "action": a.action,
+                        "entity_type": a.entity_type,
+                        "entity_id": a.entity_id,
+                        "before_data": a.before_data,
+                        "after_data": a.after_data,
+                        "created_at": a.created_at.isoformat(),
+                    }
+                    for a in audit_logs
+                ],
+                indent=2,
+            ),
+        )
+        zf.writestr(
+            "import_batches.json",
+            json.dumps(
+                [
+                    {
+                        "id": b.id,
+                        "source_document_id": b.source_document_id,
+                        "batch_type": b.batch_type,
+                        "status": b.status,
+                        "created_at": b.created_at.isoformat(),
+                    }
+                    for b in imports
+                ],
+                indent=2,
+            ),
+        )
+
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        action="HISTORY_ARCHIVE_EXPORTED",
+        entity_type="Backup",
+        entity_id=f"history_archive_{ts}.zip",
+        after_data={
+            "payments": len(payments),
+            "collection_payments": len(col_payments),
+            "audit_logs": len(audit_logs),
+        },
+    )
+    db.commit()
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename=asuran_history_archive_{ts}.zip"},
+    )
 

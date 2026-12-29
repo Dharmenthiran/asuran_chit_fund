@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { API_BASE, apiFetch, formatINR } from '../api';
+import { apiFetch, formatINR, getApiBase } from '../api';
 import { ChitFund } from '../types';
 
 export function ReportsAndSettingsPage({ token }: { token: string }) {
@@ -9,21 +9,30 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
   const [daily, setDaily] = useState<Array<{ payment_date: string; transaction_count: number; total_amount: string }>>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [backups, setBackups] = useState<Array<{ filename: string; size_bytes: number; created_at: string }>>([]);
+  const [storage, setStorage] = useState<{
+    used_mb: number;
+    limit_mb: number;
+    percent_used: number;
+    near_limit: boolean;
+    table_counts: Record<string, number>;
+  } | null>(null);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
   const loadAll = async () => {
     try {
-      const [f, d, a, b] = await Promise.all([
+      const [f, d, a, b, s] = await Promise.all([
         apiFetch<ChitFund[]>('/admin/funds', token),
         apiFetch<any[]>('/admin/reports/daily-collections', token),
         apiFetch<any[]>('/admin/audit-logs?limit=50', token),
         apiFetch<any[]>('/admin/backups', token),
+        apiFetch<any>('/admin/backups/storage-usage', token),
       ]);
       setFunds(f);
       setDaily(d);
       setAuditLogs(a);
       setBackups(b);
+      setStorage(s);
     } catch (e: any) {
       setError(e.message);
     }
@@ -45,7 +54,7 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
 
   const downloadCsv = async () => {
     const q = selectedFundId ? `?fund_id=${selectedFundId}` : '';
-    const res = await fetch(`${API_BASE}/admin/reports/export${q}`, {
+    const res = await fetch(`${getApiBase()}/admin/reports/export${q}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const blob = await res.blob();
@@ -55,6 +64,26 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
     a.download = 'chitfund_payments.csv';
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const downloadHistoryArchive = async () => {
+    setError('');
+    setMsg('');
+    const res = await fetch(`${getApiBase()}/admin/backups/export-history-archive`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      setError('Failed to export history archive.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asuran_history_archive_${new Date().toISOString().slice(0, 10)}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setMsg('Historical archive downloaded. Save it to Google Drive (asuranchitfund@gmail.com) for off-site backup.');
   };
 
   const createBackup = async () => {
@@ -164,8 +193,21 @@ export function ReportsAndSettingsPage({ token }: { token: string }) {
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>Database & Document Backups</h3>
-          <button className="btn btn-primary" onClick={createBackup}>Create Backup Snapshot</button>
+          <div>
+            <h3 style={{ margin: 0 }}>Database Storage & Off-Site Backup</h3>
+            {storage && (
+              <div style={{ fontSize: 13, color: storage.near_limit ? 'var(--danger)' : 'var(--muted)', marginTop: 4 }}>
+                Used: <strong>{storage.used_mb} MB</strong> / {storage.limit_mb} MB ({storage.percent_used}%)
+                {' · '}Members: {storage.table_counts.members} · Funds: {storage.table_counts.chit_funds} · Payments: {storage.table_counts.payments} · Collection Payments: {storage.table_counts.collection_payments} · Audit Logs: {storage.table_counts.audit_logs}
+              </div>
+            )}
+          </div>
+          <div className="row-gap">
+            <button className="btn" onClick={downloadHistoryArchive}>
+              Download History Archive (for Gmail / Drive)
+            </button>
+            <button className="btn btn-primary" onClick={createBackup}>Create Backup Snapshot</button>
+          </div>
         </div>
         <table>
           <thead>
