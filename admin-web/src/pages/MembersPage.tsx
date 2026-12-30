@@ -9,6 +9,7 @@ export function MembersPage({ token }: { token: string }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Add / Edit Member Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -82,12 +83,14 @@ export function MembersPage({ token }: { token: string }) {
 
   const handleSaveMember = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError('');
     setMsg('');
     if (!/^\d{10}$/.test(phone)) {
       setError('Mobile number must be exactly 10 digits.');
       return;
     }
+    setSaving(true);
     try {
       if (editingMember) {
         const updated = await apiFetch<Member>(`/admin/members/${editingMember.id}`, token, {
@@ -140,6 +143,8 @@ export function MembersPage({ token }: { token: string }) {
       setModalOpen(false);
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -153,6 +158,8 @@ export function MembersPage({ token }: { token: string }) {
       setMsg(`Member '${m.full_name}' deleted.`);
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -168,6 +175,8 @@ export function MembersPage({ token }: { token: string }) {
       setMembers((prev) => prev.map((x) => (x.id === m.id ? updated : x)));
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -214,6 +223,8 @@ export function MembersPage({ token }: { token: string }) {
       load();
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -423,8 +434,8 @@ export function MembersPage({ token }: { token: string }) {
 
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
-                <button className="btn btn-primary" type="submit">
-                  {editingMember ? 'Save Changes' : 'Add Member'}
+                <button className="btn btn-primary" type="submit" disabled={saving}>
+                  {saving ? 'Saving...' : editingMember ? 'Save Changes' : 'Add Member'}
                 </button>
               </div>
             </form>

@@ -259,8 +259,28 @@ def record_payment(
         },
     )
     db.commit()
-    db.refresh(payment)
-    return _payment_to_out(payment)
+    return PaymentOut(
+        id=payment.id,
+        receipt_number=payment.receipt_number,
+        fund_id=payment.fund_id,
+        fund_name=fund.name,
+        member_id=payment.member_id,
+        member_name=member.full_name,
+        installment_id=payment.installment_id,
+        month_number=installment.month_number,
+        payment_date=payment.payment_date,
+        amount=payment.amount,
+        payment_method=payment.payment_method,
+        reference_number=payment.reference_number,
+        status=payment.status,
+        reversal_reason=payment.reversal_reason,
+        reversed_by=payment.reversed_by,
+        reversed_at=payment.reversed_at,
+        import_batch_id=payment.import_batch_id,
+        notes=payment.notes,
+        created_by=payment.created_by,
+        created_at=payment.created_at,
+    )
 
 
 class PaymentNotesUpdate(BaseModel):
@@ -274,7 +294,11 @@ def update_payment_notes(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    payment = db.get(Payment, payment_id)
+    payment = db.scalar(
+        select(Payment)
+        .options(selectinload(Payment.fund), selectinload(Payment.member), selectinload(Payment.installment))
+        .where(Payment.id == payment_id)
+    )
     if payment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found.")
     before = {"notes": payment.notes}
@@ -289,7 +313,6 @@ def update_payment_notes(
         after_data={"notes": payment.notes},
     )
     db.commit()
-    db.refresh(payment)
     return _payment_to_out(payment)
 
 
@@ -300,7 +323,11 @@ def reverse_payment(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    payment = db.get(Payment, payment_id)
+    payment = db.scalar(
+        select(Payment)
+        .options(selectinload(Payment.fund), selectinload(Payment.member), selectinload(Payment.installment))
+        .where(Payment.id == payment_id)
+    )
     if payment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found.")
     if payment.status == "REVERSED":
@@ -333,6 +360,5 @@ def reverse_payment(
         },
     )
     db.commit()
-    db.refresh(payment)
     return _payment_to_out(payment)
 

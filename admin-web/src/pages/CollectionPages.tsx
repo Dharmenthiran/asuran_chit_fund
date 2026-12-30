@@ -238,11 +238,11 @@ export function CollectionMembersPage({ token }: { token: string }) {
   const toggleStatus = async (m: CollectionMember) => {
     const next = m.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     if (!window.confirm(`Change ${m.full_name} status to ${next}?`)) return;
-    await apiFetch(`/admin/collections/members/${m.id}`, token, {
+    const updated = await apiFetch<CollectionMember>(`/admin/collections/members/${m.id}`, token, {
       method: 'PATCH',
       body: JSON.stringify({ status: next }),
     });
-    load();
+    setMembers((prev) => prev.map((x) => (x.id === m.id ? updated : x)));
   };
 
   return (
@@ -477,9 +477,9 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
           notes: notes || null,
         }),
       });
+      setPayments((prev) => [created, ...prev]);
       setMsg(`Collection payment recorded. Receipt: ${created.receipt_number}`);
       setModalOpen(false);
-      load();
     } catch (err: any) {
       setError(err.message);
     }
@@ -488,12 +488,12 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
   const handleEditNotes = async (p: CollectionPayment) => {
     const nextNotes = window.prompt(`Update notes for ${p.receipt_number}:`, p.notes ?? '');
     if (nextNotes === null) return;
-    await apiFetch(`/admin/collections/payments/${p.id}/notes`, token, {
+    const updated = await apiFetch<CollectionPayment>(`/admin/collections/payments/${p.id}/notes`, token, {
       method: 'PATCH',
       body: JSON.stringify({ notes: nextNotes || null }),
     });
+    setPayments((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
     setMsg(`Notes updated for ${p.receipt_number}.`);
-    load();
   };
 
   const handleDelete = async (p: CollectionPayment) => {
@@ -503,8 +503,8 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
+    setPayments((prev) => prev.filter((x) => x.id !== p.id));
     setMsg(`Collection payment ${p.receipt_number} deleted.`);
-    load();
   };
 
   const safeCsv = (v: unknown) => {

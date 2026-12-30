@@ -434,6 +434,7 @@ def update_fund(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Fund name '{name_clean}' already exists.",
             )
+    current_assigned: int | None = None
     if body.member_limit is not None:
         current_assigned = db.scalar(
             select(func.count(FundMember.id)).where(
@@ -466,43 +467,27 @@ def update_fund(
             "status": fund.status,
         },
     )
+    if current_assigned is None:
+        current_assigned = db.scalar(
+            select(func.count(FundMember.id)).where(
+                FundMember.fund_id == fund_id, FundMember.status == "ACTIVE"
+            )
+        ) or 0
     db.commit()
-    db.refresh(fund)
-    return _fund_to_out(db, fund)
-
-
-@router.delete("/funds/{fund_id}")
-def delete_fund(
-    fund_id: int,
-    admin: Annotated[User, Depends(require_admin)],
-    db: Annotated[Session, Depends(get_db)],
-):
-    fund = db.get(ChitFund, fund_id)
-    if fund is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chit fund not found.")
-
-    payment_count = db.scalar(
-        select(func.count(Payment.id)).where(Payment.fund_id == fund_id)
-    ) or 0
-    if payment_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete chit fund with existing payment records. Archive the fund instead.",
-        )
-
-    record_audit(
-        db,
-        actor_user_id=admin.id,
-        action="FUND_DELETED",
-        entity_type="ChitFund",
-        entity_id=fund.id,
-        before_data={"fund_code": fund.fund_code, "name": fund.name, "status": fund.status},
+    return ChitFundOut(
+        id=fund.id,
+        fund_code=fund.fund_code,
+        name=fund.name,
+        total_value=fund.total_value,
+        member_limit=fund.member_limit,
+        duration_months=fund.duration_months,
+        start_date=fund.start_date,
+        status=fund.status,
+        description=fund.description,
+        created_at=fund.created_at,
+        updated_at=fund.updated_at,
+        assigned_member_count=current_assigned,
     )
-    db.execute(delete(FundInstallment).where(FundInstallment.fund_id == fund_id))
-    db.execute(delete(FundMember).where(FundMember.fund_id == fund_id))
-    db.execute(delete(ChitFund).where(ChitFund.id == fund_id))
-    db.commit()
-    return {"message": f"Chit fund '{fund.fund_code}' deleted."}
 
 
 @router.put("/funds/{fund_id}/installments", response_model=list[InstallmentOut])

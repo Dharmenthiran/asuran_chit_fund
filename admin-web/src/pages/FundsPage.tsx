@@ -8,6 +8,7 @@ export function FundsPage({ token }: { token: string }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Manual fund creation
   const [mode, setMode] = useState<'list' | 'create' | 'photo' | 'detail'>('list');
@@ -130,8 +131,10 @@ export function FundsPage({ token }: { token: string }) {
 
   const handleCreateManual = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError('');
     setMsg('');
+    setSaving(true);
     try {
       const cleanRows = rows
         .filter((r) => r.installment_amount !== '')
@@ -162,6 +165,8 @@ export function FundsPage({ token }: { token: string }) {
       setMode('list');
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -289,6 +294,8 @@ export function FundsPage({ token }: { token: string }) {
       setMode('list');
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -304,6 +311,8 @@ export function FundsPage({ token }: { token: string }) {
       openDetail(detail.fund.id);
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -315,6 +324,8 @@ export function FundsPage({ token }: { token: string }) {
       openDetail(detail.fund.id);
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -338,6 +349,8 @@ export function FundsPage({ token }: { token: string }) {
       if (mode === 'detail') setMode('list');
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -518,7 +531,9 @@ export function FundsPage({ token }: { token: string }) {
               >
                 + Add Month Row
               </button>
-              <button type="submit" className="btn btn-primary">Save Chit Fund</button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Chit Fund'}
+              </button>
             </div>
           </form>
         </div>
@@ -654,7 +669,9 @@ export function FundsPage({ token }: { token: string }) {
                   >
                     + Add Row
                   </button>
-                  <button type="submit" className="btn btn-primary">Confirm & Save Fund</button>
+                  <button type="submit" className="btn btn-primary" disabled={saving}>
+                    {saving ? 'Saving...' : 'Confirm & Save Fund'}
+                  </button>
                 </div>
               </form>
             </div>

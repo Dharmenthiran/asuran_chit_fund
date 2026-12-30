@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
@@ -56,12 +56,20 @@ def _member_to_out(m: Member) -> MemberOut:
     )
 
 
-def _sync_member_funds(db: Session, member_id: int, target_fund_ids: list[int]) -> None:
+def _sync_member_funds(
+    db: Session,
+    member_id: int,
+    target_fund_ids: list[int],
+    *,
+    is_new_member: bool = False,
+) -> list[AssignedFundBrief]:
     unique_ids = list(dict.fromkeys(target_fund_ids))
-    existing_rows = {
-        fm.fund_id: fm
-        for fm in db.scalars(select(FundMember).where(FundMember.member_id == member_id)).all()
-    }
+    existing_rows: dict[int, FundMember] = {}
+    if not is_new_member:
+        existing_rows = {
+            fm.fund_id: fm
+            for fm in db.scalars(select(FundMember).where(FundMember.member_id == member_id)).all()
+        }
     target_set = set(unique_ids)
 
     # Soft-remove funds no longer selected
@@ -69,28 +77,51 @@ def _sync_member_funds(db: Session, member_id: int, target_fund_ids: list[int]) 
         if fid not in target_set and fm.status == "ACTIVE":
             fm.status = "REMOVED"
 
-    # Activate or create newly selected funds
+    if not unique_ids:
+        return []
+
+    funds_by_id = {
+        f.id: f for f in db.scalars(select(ChitFund).where(ChitFund.id.in_(unique_ids))).all()
+    }
     for fid in unique_ids:
-        fund = db.get(ChitFund, fid)
-        if fund is None:
+        if fid not in funds_by_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Chit fund #{fid} not found.")
-        existing = existing_rows.get(fid)
-        if existing is not None and existing.status == "ACTIVE":
-            continue
-        active_count = db.scalar(
-            select(func.count(FundMember.id)).where(
-                FundMember.fund_id == fid, FundMember.status == "ACTIVE"
-            )
-        ) or 0
-        if active_count >= fund.member_limit:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Fund '{fund.fund_code}' member limit ({fund.member_limit}) reached.",
-            )
-        if existing is not None:
-            existing.status = "ACTIVE"
-        else:
-            db.add(FundMember(fund_id=fid, member_id=member_id, status="ACTIVE"))
+
+    need_activate = [
+        fid for fid in unique_ids
+        if not (fid in existing_rows and existing_rows[fid].status == "ACTIVE")
+    ]
+    if need_activate:
+        counts_rows = db.execute(
+            select(FundMember.fund_id, func.count(FundMember.id))
+            .where(FundMember.fund_id.in_(need_activate), FundMember.status == "ACTIVE")
+            .group_by(FundMember.fund_id)
+        ).all()
+        counts_by_fid = {row[0]: int(row[1]) for row in counts_rows}
+        to_insert: list[dict] = []
+        for fid in need_activate:
+            fund = funds_by_id[fid]
+            if counts_by_fid.get(fid, 0) >= fund.member_limit:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Fund '{fund.fund_code}' member limit ({fund.member_limit}) reached.",
+                )
+            existing = existing_rows.get(fid)
+            if existing is not None:
+                existing.status = "ACTIVE"
+            else:
+                to_insert.append({"fund_id": fid, "member_id": member_id, "status": "ACTIVE"})
+        if to_insert:
+            db.execute(insert(FundMember), to_insert)
+
+    return [
+        AssignedFundBrief(
+            fund_id=funds_by_id[fid].id,
+            fund_code=funds_by_id[fid].fund_code,
+            fund_name=funds_by_id[fid].name,
+        )
+        for fid in unique_ids
+    ]
 
 
 @router.get("/members", response_model=list[MemberOut])
@@ -128,13 +159,16 @@ def create_member(
     db: Annotated[Session, Depends(get_db)],
 ):
     code = body.member_code.strip().upper()
-    if db.scalar(select(Member).where(Member.member_code == code)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Member code '{code}' already exists.",
-        )
     phone_clean = body.phone.strip()
-    if db.scalar(select(Member).where(Member.phone == phone_clean)):
+    dup_member = db.scalar(
+        select(Member).where(or_(Member.member_code == code, Member.phone == phone_clean))
+    )
+    if dup_member is not None:
+        if dup_member.member_code == code:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Member code '{code}' already exists.",
+            )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"A member with phone '{phone_clean}' already exists.",
@@ -146,7 +180,7 @@ def create_member(
             detail="Both username and password are required to create a member login.",
         )
     normalized_username = body.username.strip().lower() if body.username else None
-    if normalized_username and db.scalar(select(User).where(User.username == normalized_username)):
+    if normalized_username and db.scalar(select(User.id).where(User.username == normalized_username)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Username '{normalized_username}' is already taken.",
@@ -155,20 +189,24 @@ def create_member(
     member = Member(
         member_code=code,
         full_name=body.full_name.strip(),
-        phone=body.phone.strip(),
+        phone=phone_clean,
         email=body.email.strip() if body.email else None,
         address=body.address.strip() if body.address else None,
         status=body.status,
     )
     db.add(member)
     db.flush()
+    assigned_funds: list[AssignedFundBrief] = []
     if body.fund_ids:
-        _sync_member_funds(db, member.id, body.fund_ids)
+        assigned_funds = _sync_member_funds(db, member.id, body.fund_ids, is_new_member=True)
+    created_pwd: str | None = None
     if normalized_username and body.password:
+        stored_pwd = hash_password(body.password)
+        created_pwd = None if stored_pwd.startswith("pbkdf2_sha256$") else stored_pwd
         db.add(
             User(
                 username=normalized_username,
-                password_hash=hash_password(body.password),
+                password_hash=stored_pwd,
                 role="MEMBER",
                 member_id=member.id,
                 is_active=True,
@@ -188,8 +226,21 @@ def create_member(
         },
     )
     db.commit()
-    db.refresh(member)
-    return _member_to_out(member)
+    return MemberOut(
+        id=member.id,
+        member_code=member.member_code,
+        full_name=member.full_name,
+        phone=member.phone,
+        email=member.email,
+        address=member.address,
+        status=member.status,
+        created_at=member.created_at,
+        updated_at=member.updated_at,
+        username=normalized_username,
+        password=created_pwd,
+        has_login=normalized_username is not None,
+        assigned_funds=assigned_funds,
+    )
 
 
 @router.get("/members/{member_id}")
@@ -258,7 +309,14 @@ def update_member(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    member = db.get(Member, member_id)
+    member = db.scalar(
+        select(Member)
+        .options(
+            selectinload(Member.user),
+            selectinload(Member.fund_assignments).selectinload(FundMember.fund),
+        )
+        .where(Member.id == member_id)
+    )
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found.")
 
@@ -282,40 +340,56 @@ def update_member(
         if val is not None:
             setattr(member, field, val.strip() if isinstance(val, str) else val)
 
+    assigned_funds: list[AssignedFundBrief] | None = None
     if body.fund_ids is not None:
-        _sync_member_funds(db, member.id, body.fund_ids)
+        assigned_funds = _sync_member_funds(db, member.id, body.fund_ids)
 
     normalized_username = body.username.strip().lower() if body.username else None
+    out_username = member.user.username if member.user else None
+    out_pwd = (
+        None
+        if (member.user is None or member.user.password_hash.startswith("pbkdf2_sha256$"))
+        else member.user.password_hash
+    )
+    has_login = member.user is not None
+
     if member.user is not None:
         if normalized_username and normalized_username != member.user.username:
-            if db.scalar(select(User).where(User.username == normalized_username)):
+            if db.scalar(select(User.id).where(User.username == normalized_username)):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"Username '{normalized_username}' is already taken.",
                 )
             member.user.username = normalized_username
+            out_username = normalized_username
         if body.password:
-            member.user.password_hash = hash_password(body.password)
+            stored_pwd = hash_password(body.password)
+            member.user.password_hash = stored_pwd
+            out_pwd = None if stored_pwd.startswith("pbkdf2_sha256$") else stored_pwd
     elif normalized_username or body.password:
         if not (normalized_username and body.password):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Both username and password are required to create a member login.",
             )
-        if db.scalar(select(User).where(User.username == normalized_username)):
+        if db.scalar(select(User.id).where(User.username == normalized_username)):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Username '{normalized_username}' is already taken.",
             )
+        stored_pwd = hash_password(body.password)
         db.add(
             User(
                 username=normalized_username,
-                password_hash=hash_password(body.password),
+                password_hash=stored_pwd,
                 role="MEMBER",
                 member_id=member.id,
                 is_active=True,
             )
         )
+        out_username = normalized_username
+        out_pwd = None if stored_pwd.startswith("pbkdf2_sha256$") else stored_pwd
+        has_login = True
 
     record_audit(
         db,
@@ -331,9 +405,32 @@ def update_member(
             "fund_ids": body.fund_ids,
         },
     )
+    if assigned_funds is None:
+        assigned_funds = [
+            AssignedFundBrief(
+                fund_id=fm.fund.id,
+                fund_code=fm.fund.fund_code,
+                fund_name=fm.fund.name,
+            )
+            for fm in member.fund_assignments
+            if fm.status == "ACTIVE" and fm.fund is not None
+        ]
     db.commit()
-    db.refresh(member)
-    return _member_to_out(member)
+    return MemberOut(
+        id=member.id,
+        member_code=member.member_code,
+        full_name=member.full_name,
+        phone=member.phone,
+        email=member.email,
+        address=member.address,
+        status=member.status,
+        created_at=member.created_at,
+        updated_at=member.updated_at,
+        username=out_username,
+        password=out_pwd,
+        has_login=has_login,
+        assigned_funds=assigned_funds,
+    )
 
 
 @router.delete("/members/{member_id}")
@@ -355,12 +452,6 @@ def delete_member(
             detail="Cannot delete member with existing payment records. Deactivate the member instead.",
         )
 
-    for fm in db.scalars(select(FundMember).where(FundMember.member_id == member_id)).all():
-        db.delete(fm)
-
-    if member.user is not None:
-        db.delete(member.user)
-
     record_audit(
         db,
         actor_user_id=admin.id,
@@ -369,7 +460,9 @@ def delete_member(
         entity_id=member.id,
         before_data={"member_code": member.member_code, "full_name": member.full_name},
     )
-    db.delete(member)
+    db.execute(delete(FundMember).where(FundMember.member_id == member_id))
+    db.execute(delete(User).where(User.member_id == member_id))
+    db.execute(delete(Member).where(Member.id == member_id))
     db.commit()
     return {"message": f"Member '{member.full_name}' deleted."}
 

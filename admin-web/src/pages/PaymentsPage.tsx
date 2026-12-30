@@ -43,6 +43,7 @@ export function PaymentsPage({ token }: { token: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Table Filters (Search, Member, Installment Month e.g. M1/1, Fund, Amount)
   const [filterSearch, setFilterSearch] = useState('');
@@ -278,9 +279,11 @@ export function PaymentsPage({ token }: { token: string }) {
 
   const handleRecordPayment = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setError('');
     setMsg('');
     if (!window.confirm(`Confirm recording ${formatINR(amount)} (${method}) on ${paymentDate}?`)) return;
+    setSaving(true);
     try {
       const created = await apiFetch<Payment>('/admin/payments', token, {
         method: 'POST',
@@ -300,6 +303,8 @@ export function PaymentsPage({ token }: { token: string }) {
       setModalOpen(false);
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -804,8 +809,8 @@ export function PaymentsPage({ token }: { token: string }) {
 
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
-                <button className="btn btn-primary" type="submit" disabled={!installmentId}>
-                  Record Confirmed Payment
+                <button className="btn btn-primary" type="submit" disabled={!installmentId || saving}>
+                  {saving ? 'Saving...' : 'Record Confirmed Payment'}
                 </button>
               </div>
             </form>
