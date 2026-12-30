@@ -16,22 +16,53 @@ export interface ReceiptPayload {
   signature_data?: string | null;
 }
 
-export function buildReceiptPdfDoc(data: ReceiptPayload): jsPDF {
+let _cachedLogoDataUrl: string | null = null;
+let _logoLoadAttempted = false;
+
+async function getLogoDataUrl(): Promise<string | null> {
+  if (_logoLoadAttempted) return _cachedLogoDataUrl;
+  _logoLoadAttempted = true;
+  try {
+    const res = await fetch('/logo.png');
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const dataUrl = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    _cachedLogoDataUrl = dataUrl;
+    return _cachedLogoDataUrl;
+  } catch {
+    return null;
+  }
+}
+
+export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | null = _cachedLogoDataUrl): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a5' });
   const pageW = doc.internal.pageSize.getWidth();
-  let y = 40;
+  let y = 36;
+
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', 34, 24, 42, 42);
+    } catch {
+      // ignore if image fails to decode
+    }
+  }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.text('ASURAN CHITS PRIVATE LIMITED', pageW / 2, y, { align: 'center' });
+  doc.setFontSize(14);
+  doc.text('ASURAN CHITS PRIVATE LIMITED', logoDataUrl ? pageW / 2 + 16 : pageW / 2, y, { align: 'center' });
   y += 16;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(100);
-  doc.text('OFFICIAL PAYMENT RECEIPT', pageW / 2, y, { align: 'center' });
+  doc.text('OFFICIAL PAYMENT RECEIPT', logoDataUrl ? pageW / 2 + 16 : pageW / 2, y, { align: 'center' });
   doc.setTextColor(0);
-  y += 18;
+  y += 22;
 
   doc.setDrawColor(200);
   doc.line(32, y, pageW - 32, y);
@@ -99,8 +130,9 @@ export function buildReceiptPdfDoc(data: ReceiptPayload): jsPDF {
   return doc;
 }
 
-export function downloadPaymentReceiptPdf(data: ReceiptPayload): void {
-  const doc = buildReceiptPdfDoc(data);
+export async function downloadPaymentReceiptPdf(data: ReceiptPayload): Promise<void> {
+  const logo = await getLogoDataUrl();
+  const doc = buildReceiptPdfDoc(data, logo);
   doc.save(`${data.receipt_number}.pdf`);
 }
 
@@ -119,7 +151,8 @@ export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<
     .filter(Boolean)
     .join('\n');
 
-  const doc = buildReceiptPdfDoc(data);
+  const logo = await getLogoDataUrl();
+  const doc = buildReceiptPdfDoc(data, logo);
   const blob = doc.output('blob');
   const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
 
