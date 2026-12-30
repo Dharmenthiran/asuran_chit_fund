@@ -687,7 +687,7 @@ def get_due_reminders(
         if fm.member is not None and fm.member.status == "ACTIVE":
             members_by_fund.setdefault(fm.fund_id, []).append(fm.member)
 
-    reminders: list[dict] = []
+    by_member: dict[int, dict] = {}
     for fund in funds:
         elapsed_months = (today.year - fund.start_date.year) * 12 + (today.month - fund.start_date.month) + 1
         current_month = min(fund.duration_months, max(1, elapsed_months))
@@ -698,25 +698,44 @@ def get_due_reminders(
                 paid = paid_map.get((fund.id, m.id, inst.id), Decimal("0.00"))
                 due = scheduled - paid
                 if due > Decimal("0.00"):
-                    reminders.append(
-                        {
-                            "fund_id": fund.id,
-                            "fund_code": fund.fund_code,
-                            "fund_name": fund.name,
+                    entry_status = "OVERDUE" if inst.month_number < current_month else "DUE_THIS_MONTH"
+                    item = {
+                        "fund_id": fund.id,
+                        "fund_code": fund.fund_code,
+                        "fund_name": fund.name,
+                        "month_number": inst.month_number,
+                        "current_month": current_month,
+                        "scheduled_amount": str(scheduled),
+                        "paid_amount": str(paid),
+                        "due_amount": str(due),
+                        "status": entry_status,
+                    }
+                    grp = by_member.get(m.id)
+                    if grp is None:
+                        grp = {
                             "member_id": m.id,
                             "member_code": m.member_code,
                             "member_name": m.full_name,
                             "member_phone": m.phone,
-                            "month_number": inst.month_number,
-                            "current_month": current_month,
-                            "scheduled_amount": str(scheduled),
-                            "paid_amount": str(paid),
-                            "due_amount": str(due),
-                            "status": "OVERDUE" if inst.month_number < current_month else "DUE_THIS_MONTH",
+                            "pending_funds_count": 0,
+                            "total_due_amount": Decimal("0.00"),
+                            "status": entry_status,
+                            "funds": [],
                         }
-                    )
+                        by_member[m.id] = grp
+                    grp["funds"].append(item)
+                    grp["pending_funds_count"] += 1
+                    grp["total_due_amount"] += due
+                    if entry_status == "OVERDUE":
+                        grp["status"] = "OVERDUE"
                     break
-    return reminders
+
+    result = []
+    for grp in by_member.values():
+        grp["total_due_amount"] = str(grp["total_due_amount"])
+        result.append(grp)
+    result.sort(key=lambda r: (0 if r["status"] == "OVERDUE" else 1, r["member_name"].lower()))
+    return result
 
 
 @router.get("/backups/{backup_id}")

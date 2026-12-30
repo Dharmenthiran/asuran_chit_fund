@@ -25,14 +25,10 @@ interface DashboardData {
   }>;
 }
 
-interface DueReminder {
+interface DueFundItem {
   fund_id: number;
   fund_code: string;
   fund_name: string;
-  member_id: number;
-  member_code: string;
-  member_name: string;
-  member_phone: string;
   month_number: number;
   current_month: number;
   scheduled_amount: string;
@@ -41,22 +37,72 @@ interface DueReminder {
   status: 'OVERDUE' | 'DUE_THIS_MONTH';
 }
 
+interface MemberDueReminder {
+  member_id: number;
+  member_code: string;
+  member_name: string;
+  member_phone: string;
+  pending_funds_count: number;
+  total_due_amount: string;
+  status: 'OVERDUE' | 'DUE_THIS_MONTH';
+  funds: DueFundItem[];
+}
+
+const SENT_STORAGE_KEY = 'cf_sent_reminders_v1';
+
+function loadSentMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(SENT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function DashboardPage({ token }: { token: string }) {
   const [data, setData] = useState<DashboardData | null>(null);
-  const [reminders, setReminders] = useState<DueReminder[]>([]);
+  const [reminders, setReminders] = useState<MemberDueReminder[]>([]);
+  const [sentMap, setSentMap] = useState<Record<string, string>>(() => loadSentMap());
+  const [selectedReminder, setSelectedReminder] = useState<MemberDueReminder | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     apiFetch<DashboardData>('/admin/dashboard', token)
       .then(setData)
       .catch((e) => setError(e.message));
-    apiFetch<DueReminder[]>('/admin/reports/due-reminders', token)
+    apiFetch<MemberDueReminder[]>('/admin/reports/due-reminders', token)
       .then(setReminders)
       .catch(() => {});
   }, [token]);
 
-  const buildReminderText = (r: DueReminder) =>
-    `Hello ${r.member_name}, payment reminder for ${r.fund_name} (${r.fund_code}) - Month ${r.month_number}: Due amount ${formatINR(r.due_amount)}. Please pay at your earliest convenience. - Asuran Chits Private Limited`;
+  const getReminderKey = (r: MemberDueReminder) =>
+    `${r.member_id}:${r.funds.map((f) => `${f.fund_id}-${f.month_number}-${f.due_amount}`).join('|')}`;
+
+  const markReminderSent = (r: MemberDueReminder) => {
+    const key = getReminderKey(r);
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setSentMap((prev) => {
+      const next = { ...prev, [key]: stamp };
+      try {
+        localStorage.setItem(SENT_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const buildReminderText = (r: MemberDueReminder) => {
+    const lines = r.funds.map(
+      (f) => `- ${f.fund_name} (${f.fund_code}, Month ${f.month_number}): ${formatINR(f.due_amount)}`,
+    );
+    return [
+      `Hello ${r.member_name}, payment reminder from Asuran Chits Private Limited:`,
+      ...lines,
+      `Total Due (${r.pending_funds_count} ${r.pending_funds_count === 1 ? 'Chit' : 'Chits'}): ${formatINR(r.total_due_amount)}`,
+      'Please pay at your earliest convenience.',
+    ].join('\n');
+  };
 
   const getPhone10 = (phone: string) => {
     const digits = (phone || '').replace(/\D/g, '');
@@ -91,6 +137,150 @@ export function DashboardPage({ token }: { token: string }) {
             {data.total_pending_amount !== null ? formatINR(data.total_pending_amount) : 'N/A'}
           </div>
         </div>
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+          <h3 style={{ margin: 0 }}>Due Reminders ({reminders.length} Members)</h3>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+            Auto-calculated · Tap chit count for full breakdown
+          </span>
+        </div>
+        {reminders.length === 0 ? (
+          <p style={{ color: 'var(--muted)', marginBottom: 0 }}>
+            All active members are paid up to the current month.
+          </p>
+        ) : (
+          <div style={{ maxHeight: 340, overflowY: 'auto', paddingRight: 4 }}>
+            <table className="desktop-only-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Pending Chits</th>
+                  <th className="num">Total Due</th>
+                  <th>Reminder Status</th>
+                  <th>Send Reminder</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reminders.map((r) => {
+                  const p10 = getPhone10(r.member_phone);
+                  const text = buildReminderText(r);
+                  const sentAt = sentMap[getReminderKey(r)];
+                  return (
+                    <tr key={r.member_id}>
+                      <td>
+                        <div>{r.member_code} — {r.member_name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.member_phone}</div>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => setSelectedReminder(r)}
+                        >
+                          {r.pending_funds_count} {r.pending_funds_count === 1 ? 'Chit' : 'Chits'} · View
+                        </button>
+                      </td>
+                      <td className="num"><strong>{formatINR(r.total_due_amount)}</strong></td>
+                      <td>
+                        {sentAt ? (
+                          <span className="badge badge-blue" title={`Sent at ${sentAt}; awaiting payment`}>
+                            Sent ({sentAt}) · Not Received
+                          </span>
+                        ) : (
+                          <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                            {r.status === 'OVERDUE' ? 'Overdue · Not Sent' : 'Due · Not Sent'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="row-gap">
+                        {p10 ? (
+                          <>
+                            <a
+                              className="btn btn-primary"
+                              href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => markReminderSent(r)}
+                            >
+                              WhatsApp
+                            </a>
+                            <a
+                              className="btn"
+                              href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}
+                              onClick={() => markReminderSent(r)}
+                            >
+                              SMS
+                            </a>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>No 10-digit phone</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            <div className="mobile-only-cards">
+              {reminders.map((r) => {
+                const p10 = getPhone10(r.member_phone);
+                const text = buildReminderText(r);
+                const sentAt = sentMap[getReminderKey(r)];
+                return (
+                  <div key={r.member_id} className="mobile-list-card">
+                    <div className="mobile-list-top">
+                      <span className="mobile-list-title">{r.member_name}</span>
+                      <span className="mobile-list-amount">{formatINR(r.total_due_amount)}</span>
+                    </div>
+                    <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
+                      <span>{r.member_code} · {r.member_phone}</span>
+                      {sentAt ? (
+                        <span className="badge badge-blue">Sent ({sentAt}) · Not Received</span>
+                      ) : (
+                        <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                          {r.status === 'OVERDUE' ? 'Overdue · Not Sent' : 'Due · Not Sent'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setSelectedReminder(r)}
+                      >
+                        {r.pending_funds_count} {r.pending_funds_count === 1 ? 'Chit' : 'Chits'} Details
+                      </button>
+                      {p10 && (
+                        <>
+                          <a
+                            className="btn btn-primary"
+                            href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => markReminderSent(r)}
+                          >
+                            WhatsApp
+                          </a>
+                          <a
+                            className="btn"
+                            href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}
+                            onClick={() => markReminderSent(r)}
+                          >
+                            SMS
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -132,107 +322,6 @@ export function DashboardPage({ token }: { token: string }) {
                   </div>
                 </div>
               ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>Monthly Due Reminders ({reminders.length})</h3>
-          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Auto-calculated from fund start dates & payments</span>
-        </div>
-        {reminders.length === 0 ? (
-          <p style={{ color: 'var(--muted)' }}>All active members are paid up to the current month.</p>
-        ) : (
-          <>
-            <table className="desktop-only-table">
-              <thead>
-                <tr>
-                  <th>Member</th>
-                  <th>Fund</th>
-                  <th>Due Month</th>
-                  <th className="num">Due Amount</th>
-                  <th>Status</th>
-                  <th>Send Reminder</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reminders.map((r) => {
-                  const p10 = getPhone10(r.member_phone);
-                  const text = buildReminderText(r);
-                  return (
-                    <tr key={`${r.fund_id}-${r.member_id}-${r.month_number}`}>
-                      <td>{r.member_code} — {r.member_name}</td>
-                      <td>{r.fund_code}</td>
-                      <td>M{r.month_number}</td>
-                      <td className="num">{formatINR(r.due_amount)}</td>
-                      <td>
-                        <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
-                          {r.status === 'OVERDUE' ? 'OVERDUE' : 'DUE THIS MONTH'}
-                        </span>
-                      </td>
-                      <td className="row-gap">
-                        {p10 ? (
-                          <>
-                            <a
-                              className="btn btn-primary"
-                              href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              WhatsApp
-                            </a>
-                            <a
-                              className="btn"
-                              href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}
-                            >
-                              SMS
-                            </a>
-                          </>
-                        ) : (
-                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>No 10-digit phone</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div className="mobile-only-cards">
-              {reminders.map((r) => {
-                const p10 = getPhone10(r.member_phone);
-                const text = buildReminderText(r);
-                return (
-                  <div key={`${r.fund_id}-${r.member_id}-${r.month_number}`} className="mobile-list-card">
-                    <div className="mobile-list-top">
-                      <span className="mobile-list-title">{r.member_name} · {r.fund_code} (M{r.month_number})</span>
-                      <span className="mobile-list-amount">{formatINR(r.due_amount)}</span>
-                    </div>
-                    <div className="mobile-list-meta" style={{ marginBottom: 8 }}>
-                      <span>{r.member_phone}</span>
-                      <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
-                        {r.status === 'OVERDUE' ? 'OVERDUE' : 'DUE THIS MONTH'}
-                      </span>
-                    </div>
-                    {p10 && (
-                      <div className="row-gap">
-                        <a
-                          className="btn btn-primary"
-                          href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          WhatsApp Reminder
-                        </a>
-                        <a className="btn" href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}>
-                          SMS
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
             </div>
           </>
         )}
@@ -291,7 +380,79 @@ export function DashboardPage({ token }: { token: string }) {
           </>
         )}
       </div>
+
+      {selectedReminder && (
+        <div className="modal-backdrop" onClick={() => setSelectedReminder(null)}>
+          <div className="modal-card" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{selectedReminder.member_code} — {selectedReminder.member_name}</h3>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Mobile: {selectedReminder.member_phone} · {selectedReminder.pending_funds_count} Pending {selectedReminder.pending_funds_count === 1 ? 'Chit' : 'Chits'}
+                </div>
+              </div>
+              <button type="button" className="btn" onClick={() => setSelectedReminder(null)}>Close</button>
+            </div>
+
+            <div style={{ maxHeight: 300, overflowY: 'auto', marginBottom: 12 }}>
+              {selectedReminder.funds.map((f) => (
+                <div
+                  key={`${f.fund_id}-${f.month_number}`}
+                  className="row-between"
+                  style={{
+                    padding: '10px 12px',
+                    border: '1px solid var(--border, #e2e8f0)',
+                    borderRadius: 8,
+                    marginBottom: 8,
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{f.fund_code} — {f.fund_name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      Month {f.month_number} · Scheduled: {formatINR(f.scheduled_amount)} · Paid: {formatINR(f.paid_amount)}
+                    </div>
+                  </div>
+                  <div className="row-gap" style={{ alignItems: 'center' }}>
+                    <strong>{formatINR(f.due_amount)}</strong>
+                    <span className={`badge ${f.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                      {f.status === 'OVERDUE' ? 'OVERDUE' : 'DUE'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Total Pending Amount</div>
+                <strong style={{ fontSize: 18 }}>{formatINR(selectedReminder.total_due_amount)}</strong>
+              </div>
+              {getPhone10(selectedReminder.member_phone) && (
+                <div className="row-gap">
+                  <a
+                    className="btn btn-primary"
+                    href={`https://wa.me/91${getPhone10(selectedReminder.member_phone)}?text=${encodeURIComponent(buildReminderText(selectedReminder))}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => markReminderSent(selectedReminder)}
+                  >
+                    Send All on WhatsApp
+                  </a>
+                  <a
+                    className="btn"
+                    href={`sms:+91${getPhone10(selectedReminder.member_phone)}?body=${encodeURIComponent(buildReminderText(selectedReminder))}`}
+                    onClick={() => markReminderSent(selectedReminder)}
+                  >
+                    Send SMS
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
