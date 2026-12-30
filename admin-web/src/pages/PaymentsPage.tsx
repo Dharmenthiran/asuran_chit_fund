@@ -670,6 +670,20 @@ export function PaymentsPage({ token }: { token: string }) {
                   <span>{p.receipt_number}</span>
                 </div>
                 {p.notes && <div style={{ fontSize: 12, marginBottom: 8 }}>{p.notes}</div>}
+                {(p.signature_data || p.received_by) && (
+                  <div className="row-gap" style={{ marginBottom: 8, alignItems: 'center' }}>
+                    {p.signature_data && (
+                      <img
+                        src={p.signature_data}
+                        alt="Signature"
+                        style={{ height: 32, maxWidth: 110, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4, padding: 2 }}
+                      />
+                    )}
+                    {p.received_by && (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>Received by: {p.received_by}</span>
+                    )}
+                  </div>
+                )}
                 <div className="row-gap">
                   <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
                   <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
