@@ -43,6 +43,8 @@ class CollectionPaymentCreate(BaseModel):
     payment_method: Literal["CASH", "BANK_TRANSFER", "UPI", "OTHER"]
     reference_number: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = None
+    received_by: Optional[str] = Field(default=None, max_length=120)
+    signature_data: Optional[str] = Field(default=None, max_length=150000)
 
 
 class CollectionPaymentNotesUpdate(BaseModel):
@@ -79,6 +81,8 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "payment_method": p.payment_method,
         "reference_number": p.reference_number,
         "notes": p.notes,
+        "received_by": p.received_by,
+        "signature_data": p.signature_data,
         "status": p.status,
         "reversal_reason": p.reversal_reason,
         "created_at": p.created_at.isoformat(),
@@ -278,6 +282,8 @@ def record_collection_payment(
         payment_method=body.payment_method,
         reference_number=body.reference_number.strip() if body.reference_number else None,
         notes=body.notes.strip() if body.notes else None,
+        received_by=body.received_by.strip() if body.received_by else None,
+        signature_data=body.signature_data if body.signature_data else None,
         status="CONFIRMED",
         created_by=admin.id,
     )

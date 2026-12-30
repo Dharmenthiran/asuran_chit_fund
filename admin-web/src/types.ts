@@ -63,6 +63,8 @@ export interface Payment {
   status: 'CONFIRMED' | 'REVERSED';
   reversal_reason: string | null;
   notes: string | null;
+  received_by?: string | null;
+  signature_data?: string | null;
   created_at: string;
 }
 

@@ -39,6 +39,8 @@ def _payment_to_out(p: Payment) -> PaymentOut:
         reversed_at=p.reversed_at,
         import_batch_id=p.import_batch_id,
         notes=p.notes,
+        received_by=p.received_by,
+        signature_data=p.signature_data,
         created_by=p.created_by,
         created_at=p.created_at,
     )
@@ -237,6 +239,8 @@ def record_payment(
         reference_number=body.reference_number.strip() if body.reference_number else None,
         status="CONFIRMED",
         notes=body.notes.strip() if body.notes else None,
+        received_by=body.received_by.strip() if body.received_by else None,
+        signature_data=body.signature_data if body.signature_data else None,
         created_by=admin.id,
     )
     db.add(payment)
@@ -278,6 +282,8 @@ def record_payment(
         reversed_at=payment.reversed_at,
         import_batch_id=payment.import_batch_id,
         notes=payment.notes,
+        received_by=payment.received_by,
+        signature_data=payment.signature_data,
         created_by=payment.created_by,
         created_at=payment.created_at,
     )

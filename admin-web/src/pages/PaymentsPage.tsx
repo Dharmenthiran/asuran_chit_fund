@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
+import { SignaturePad } from '../components/SignaturePad';
 import { ChitFund, Installment, Member, Payment } from '../types';
 
 interface LedgerReviewRow {
@@ -64,6 +65,8 @@ export function PaymentsPage({ token }: { token: string }) {
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER'>('CASH');
   const [refNo, setRefNo] = useState('');
   const [notes, setNotes] = useState('');
+  const [receivedBy, setReceivedBy] = useState('');
+  const [signatureData, setSignatureData] = useState<string | null>(null);
 
   // Photo ledger review
   const [photoFundId, setPhotoFundId] = useState<string>('');
@@ -218,6 +221,8 @@ export function PaymentsPage({ token }: { token: string }) {
     setAmount('');
     setRefNo('');
     setNotes('');
+    setReceivedBy('');
+    setSignatureData(null);
     setPaymentDate(new Date().toISOString().slice(0, 10));
     setModalOpen(true);
   };
@@ -296,6 +301,8 @@ export function PaymentsPage({ token }: { token: string }) {
           payment_method: method,
           reference_number: refNo || null,
           notes: notes || null,
+          received_by: receivedBy.trim() || null,
+          signature_data: signatureData,
         }),
       });
       setPayments((prev) => [created, ...prev]);
@@ -595,6 +602,7 @@ export function PaymentsPage({ token }: { token: string }) {
               <th>Month</th>
               <th>Method</th>
               <th className="num">Amount</th>
+              <th>Signature</th>
               <th>Notes</th>
               <th>Action</th>
             </tr>
@@ -602,7 +610,7 @@ export function PaymentsPage({ token }: { token: string }) {
           <tbody>
             {filteredPayments.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                <td colSpan={10} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                   No payments match the selected filters.
                 </td>
               </tr>
@@ -621,6 +629,16 @@ export function PaymentsPage({ token }: { token: string }) {
                   <td>M{p.month_number}</td>
                   <td>{p.payment_method}</td>
                   <td className="num">{formatINR(p.amount)}</td>
+                  <td>
+                    {p.signature_data ? (
+                      <div>
+                        <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
+                        {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
+                    )}
+                  </td>
                   <td>{p.notes ?? <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                   <td className="row-gap">
                     <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
@@ -805,6 +823,15 @@ export function PaymentsPage({ token }: { token: string }) {
                   <label>Notes</label>
                   <input value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
+                <div>
+                  <label>Received By</label>
+                  <input placeholder="Receiver name" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: 14 }}>
+                <label>Receiver Signature</label>
+                <SignaturePad value={signatureData} onChange={setSignatureData} />
               </div>
 
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>

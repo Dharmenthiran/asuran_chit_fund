@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
+import { SignaturePad } from '../components/SignaturePad';
 
 interface CollectionMember {
   id: number;
@@ -26,6 +27,8 @@ interface CollectionPayment {
   payment_method: 'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER';
   reference_number: string | null;
   notes: string | null;
+  received_by?: string | null;
+  signature_data?: string | null;
   status: 'CONFIRMED' | 'REVERSED';
   created_at: string;
 }
@@ -396,6 +399,8 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER'>('CASH');
   const [refNo, setRefNo] = useState('');
   const [notes, setNotes] = useState('');
+  const [receivedBy, setReceivedBy] = useState('');
+  const [signatureData, setSignatureData] = useState<string | null>(null);
 
   const load = () => {
     apiFetch<CollectionPayment[]>('/admin/collections/payments?status=CONFIRMED', token)
@@ -451,6 +456,8 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
     setAmount('');
     setRefNo('');
     setNotes('');
+    setReceivedBy('');
+    setSignatureData(null);
     setModalOpen(true);
   };
 
@@ -475,6 +482,8 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
           payment_method: method,
           reference_number: refNo || null,
           notes: notes || null,
+          received_by: receivedBy.trim() || null,
+          signature_data: signatureData,
         }),
       });
       setPayments((prev) => [created, ...prev]);
@@ -622,13 +631,14 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
               <th>Member</th>
               <th>Method</th>
               <th className="num">Amount</th>
+              <th>Signature</th>
               <th>Notes</th>
               <th>Action</th>
             </tr>
           </thead>
           <tbody>
             {filteredPayments.length === 0 ? (
-              <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)' }}>No collection payments match.</td></tr>
+              <tr><td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)' }}>No collection payments match.</td></tr>
             ) : (
               filteredPayments.map((p) => (
                 <tr key={p.id}>
@@ -642,6 +652,16 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
                   <td>{p.member_code} — {p.member_name}</td>
                   <td>{p.payment_method}</td>
                   <td className="num">{formatINR(p.amount)}</td>
+                  <td>
+                    {p.signature_data ? (
+                      <div>
+                        <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
+                        {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
+                    )}
+                  </td>
                   <td>{p.notes ?? '—'}</td>
                   <td className="row-gap">
                     <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
@@ -727,6 +747,14 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
                   <label>Notes</label>
                   <input value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
+                <div>
+                  <label>Received By</label>
+                  <input placeholder="Receiver name" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+                </div>
+              </div>
+              <div style={{ marginBottom: 14 }}>
+                <label>Receiver Signature</label>
+                <SignaturePad value={signatureData} onChange={setSignatureData} />
               </div>
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>

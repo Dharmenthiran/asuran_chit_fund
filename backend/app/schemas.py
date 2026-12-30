@@ -177,6 +177,8 @@ class PaymentCreate(BaseModel):
     payment_method: PaymentMethod
     reference_number: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = None
+    received_by: Optional[str] = Field(default=None, max_length=120)
+    signature_data: Optional[str] = Field(default=None, max_length=150000)
     idempotency_key: Optional[str] = Field(default=None, max_length=120)
 
 
@@ -205,6 +207,8 @@ class PaymentOut(BaseModel):
     reversed_at: Optional[datetime]
     import_batch_id: Optional[int]
     notes: Optional[str]
+    received_by: Optional[str] = None
+    signature_data: Optional[str] = None
     created_by: int
     created_at: datetime
 
