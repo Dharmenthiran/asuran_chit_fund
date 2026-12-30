@@ -25,15 +25,43 @@ interface DashboardData {
   }>;
 }
 
+interface DueReminder {
+  fund_id: number;
+  fund_code: string;
+  fund_name: string;
+  member_id: number;
+  member_code: string;
+  member_name: string;
+  member_phone: string;
+  month_number: number;
+  current_month: number;
+  scheduled_amount: string;
+  paid_amount: string;
+  due_amount: string;
+  status: 'OVERDUE' | 'DUE_THIS_MONTH';
+}
+
 export function DashboardPage({ token }: { token: string }) {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [reminders, setReminders] = useState<DueReminder[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     apiFetch<DashboardData>('/admin/dashboard', token)
       .then(setData)
       .catch((e) => setError(e.message));
+    apiFetch<DueReminder[]>('/admin/reports/due-reminders', token)
+      .then(setReminders)
+      .catch(() => {});
   }, [token]);
+
+  const buildReminderText = (r: DueReminder) =>
+    `Hello ${r.member_name}, payment reminder for ${r.fund_name} (${r.fund_code}) - Month ${r.month_number}: Due amount ${formatINR(r.due_amount)}. Please pay at your earliest convenience. - Asuran Chits Private Limited`;
+
+  const getPhone10 = (phone: string) => {
+    const digits = (phone || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : '';
+  };
 
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) return <div className="card">Loading dashboard...</div>;
@@ -104,6 +132,107 @@ export function DashboardPage({ token }: { token: string }) {
                   </div>
                 </div>
               ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>Monthly Due Reminders ({reminders.length})</h3>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Auto-calculated from fund start dates & payments</span>
+        </div>
+        {reminders.length === 0 ? (
+          <p style={{ color: 'var(--muted)' }}>All active members are paid up to the current month.</p>
+        ) : (
+          <>
+            <table className="desktop-only-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Fund</th>
+                  <th>Due Month</th>
+                  <th className="num">Due Amount</th>
+                  <th>Status</th>
+                  <th>Send Reminder</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reminders.map((r) => {
+                  const p10 = getPhone10(r.member_phone);
+                  const text = buildReminderText(r);
+                  return (
+                    <tr key={`${r.fund_id}-${r.member_id}-${r.month_number}`}>
+                      <td>{r.member_code} — {r.member_name}</td>
+                      <td>{r.fund_code}</td>
+                      <td>M{r.month_number}</td>
+                      <td className="num">{formatINR(r.due_amount)}</td>
+                      <td>
+                        <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                          {r.status === 'OVERDUE' ? 'OVERDUE' : 'DUE THIS MONTH'}
+                        </span>
+                      </td>
+                      <td className="row-gap">
+                        {p10 ? (
+                          <>
+                            <a
+                              className="btn btn-primary"
+                              href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              WhatsApp
+                            </a>
+                            <a
+                              className="btn"
+                              href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}
+                            >
+                              SMS
+                            </a>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>No 10-digit phone</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="mobile-only-cards">
+              {reminders.map((r) => {
+                const p10 = getPhone10(r.member_phone);
+                const text = buildReminderText(r);
+                return (
+                  <div key={`${r.fund_id}-${r.member_id}-${r.month_number}`} className="mobile-list-card">
+                    <div className="mobile-list-top">
+                      <span className="mobile-list-title">{r.member_name} · {r.fund_code} (M{r.month_number})</span>
+                      <span className="mobile-list-amount">{formatINR(r.due_amount)}</span>
+                    </div>
+                    <div className="mobile-list-meta" style={{ marginBottom: 8 }}>
+                      <span>{r.member_phone}</span>
+                      <span className={`badge ${r.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                        {r.status === 'OVERDUE' ? 'OVERDUE' : 'DUE THIS MONTH'}
+                      </span>
+                    </div>
+                    {p10 && (
+                      <div className="row-gap">
+                        <a
+                          className="btn btn-primary"
+                          href={`https://wa.me/91${p10}?text=${encodeURIComponent(text)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          WhatsApp Reminder
+                        </a>
+                        <a className="btn" href={`sms:+91${p10}?body=${encodeURIComponent(text)}`}>
+                          SMS
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         )}

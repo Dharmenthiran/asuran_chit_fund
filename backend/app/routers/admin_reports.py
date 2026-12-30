@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 import httpx
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.database import get_db
@@ -646,6 +646,77 @@ def export_history_archive_zip(
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename=asuran_history_archive_{ts}.zip"},
     )
+
+
+@router.get("/reports/due-reminders")
+def get_due_reminders(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    today = date.today()
+    funds = db.scalars(select(ChitFund).where(ChitFund.status == "ACTIVE").order_by(ChitFund.id)).all()
+    if not funds:
+        return []
+
+    fund_ids = [f.id for f in funds]
+    assignments = db.scalars(
+        select(FundMember)
+        .options(selectinload(FundMember.member))
+        .where(FundMember.fund_id.in_(fund_ids), FundMember.status == "ACTIVE")
+    ).all()
+    installments = db.scalars(
+        select(FundInstallment)
+        .where(FundInstallment.fund_id.in_(fund_ids))
+        .order_by(FundInstallment.fund_id, FundInstallment.month_number)
+    ).all()
+    payments = db.scalars(
+        select(Payment).where(Payment.fund_id.in_(fund_ids), Payment.status == "CONFIRMED")
+    ).all()
+
+    insts_by_fund: dict[int, list[FundInstallment]] = {}
+    for inst in installments:
+        insts_by_fund.setdefault(inst.fund_id, []).append(inst)
+
+    paid_map: dict[tuple[int, int, int], Decimal] = {}
+    for p in payments:
+        k = (p.fund_id, p.member_id, p.installment_id)
+        paid_map[k] = paid_map.get(k, Decimal("0.00")) + Decimal(p.amount)
+
+    members_by_fund: dict[int, list[Member]] = {}
+    for fm in assignments:
+        if fm.member is not None and fm.member.status == "ACTIVE":
+            members_by_fund.setdefault(fm.fund_id, []).append(fm.member)
+
+    reminders: list[dict] = []
+    for fund in funds:
+        elapsed_months = (today.year - fund.start_date.year) * 12 + (today.month - fund.start_date.month) + 1
+        current_month = min(fund.duration_months, max(1, elapsed_months))
+        fund_insts = [i for i in insts_by_fund.get(fund.id, []) if i.month_number <= current_month]
+        for m in members_by_fund.get(fund.id, []):
+            for inst in fund_insts:
+                scheduled = Decimal(inst.installment_amount)
+                paid = paid_map.get((fund.id, m.id, inst.id), Decimal("0.00"))
+                due = scheduled - paid
+                if due > Decimal("0.00"):
+                    reminders.append(
+                        {
+                            "fund_id": fund.id,
+                            "fund_code": fund.fund_code,
+                            "fund_name": fund.name,
+                            "member_id": m.id,
+                            "member_code": m.member_code,
+                            "member_name": m.full_name,
+                            "member_phone": m.phone,
+                            "month_number": inst.month_number,
+                            "current_month": current_month,
+                            "scheduled_amount": str(scheduled),
+                            "paid_amount": str(paid),
+                            "due_amount": str(due),
+                            "status": "OVERDUE" if inst.month_number < current_month else "DUE_THIS_MONTH",
+                        }
+                    )
+                    break
+    return reminders
 
 
 @router.get("/backups/{backup_id}")

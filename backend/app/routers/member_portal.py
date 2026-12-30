@@ -81,6 +81,9 @@ def member_dashboard(
         fund_paid_total = Decimal("0.00")
         fund_scheduled_total = Decimal("0.00")
 
+        elapsed_months = (today.year - fund.start_date.year) * 12 + (today.month - fund.start_date.month) + 1
+        current_month = min(fund.duration_months, max(1, elapsed_months))
+
         for inst in installments:
             inst_paid, remaining, inst_status = compute_installment_status(
                 inst, by_inst.get(inst.id, []), today=today
@@ -89,29 +92,35 @@ def member_dashboard(
             fund_scheduled_total += Decimal(inst.installment_amount)
             if inst_status == "PAID":
                 paid_count += 1
-            elif inst_status == "OVERDUE":
+            elif inst_status == "OVERDUE" or (inst.month_number < current_month and remaining > Decimal("0.00")):
                 overdue_count += 1
                 upcoming_dues.append(
                     {
                         "fund_id": fund.id,
+                        "fund_code": fund.fund_code,
                         "fund_name": fund.name,
                         "month_number": inst.month_number,
                         "due_date": inst.due_date.isoformat() if inst.due_date else None,
+                        "scheduled_amount": str(inst.installment_amount),
+                        "paid_amount": str(inst_paid),
                         "remaining_amount": str(remaining),
-                        "status": inst_status,
+                        "status": "OVERDUE",
                     }
                 )
             else:
                 pending_count += 1
-                if inst.due_date is not None:
+                if inst.month_number <= current_month and remaining > Decimal("0.00"):
                     upcoming_dues.append(
                         {
                             "fund_id": fund.id,
+                            "fund_code": fund.fund_code,
                             "fund_name": fund.name,
                             "month_number": inst.month_number,
-                            "due_date": inst.due_date.isoformat(),
+                            "due_date": inst.due_date.isoformat() if inst.due_date else None,
+                            "scheduled_amount": str(inst.installment_amount),
+                            "paid_amount": str(inst_paid),
                             "remaining_amount": str(remaining),
-                            "status": inst_status,
+                            "status": "DUE_THIS_MONTH",
                         }
                     )
 
@@ -138,7 +147,7 @@ def member_dashboard(
         "member_code": member.member_code,
         "active_funds_count": sum(1 for fc in fund_cards if fc["status"] == "ACTIVE"),
         "total_amount_paid": str(total_paid),
-        "upcoming_dues": upcoming_dues[:5],
+        "upcoming_dues": upcoming_dues[:20],
         "recent_payments": [
             {
                 "id": p.id,

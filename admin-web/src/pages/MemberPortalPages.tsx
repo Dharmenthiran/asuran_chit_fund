@@ -64,6 +64,49 @@ export function MemberDashboardPage({ token }: { token: string }) {
         </div>
       </div>
 
+      <div className="card" style={{ borderLeft: '4px solid #2563eb' }}>
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>This Month Payment Due Checklist</h3>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Auto-calculated</span>
+        </div>
+        {(data.upcoming_dues ?? []).length === 0 ? (
+          <div className="alert alert-info" style={{ marginBottom: 0 }}>
+            All installments up to the current month are paid!
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {data.upcoming_dues.map((d: any, idx: number) => (
+              <div
+                key={`${d.fund_id}-${d.month_number}-${idx}`}
+                className="row-between"
+                style={{
+                  padding: '10px 12px',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: 8,
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600 }}>
+                    ☐ {d.fund_code ? `${d.fund_code} — ` : ''}{d.fund_name} · Month {d.month_number}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                    Scheduled: {formatINR(d.scheduled_amount ?? d.remaining_amount)} · Paid: {formatINR(d.paid_amount ?? '0')}
+                  </div>
+                </div>
+                <div className="row-gap" style={{ alignItems: 'center' }}>
+                  <strong style={{ fontSize: 15 }}>Due: {formatINR(d.remaining_amount)}</strong>
+                  <span className={`badge ${d.status === 'OVERDUE' ? 'badge-red' : 'badge-blue'}`}>
+                    {d.status === 'OVERDUE' ? 'OVERDUE' : 'DUE NOW'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="card">
         <h3>My Chit Funds</h3>
         {(data.funds ?? []).length === 0 ? (
