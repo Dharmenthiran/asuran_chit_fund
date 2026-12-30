@@ -309,8 +309,9 @@ export function PaymentsPage({ token }: { token: string }) {
       });
       setPayments((prev) => [created, ...prev]);
       setLastRecorded(created);
-      setMsg(`Payment recorded. Receipt: ${created.receipt_number}`);
       setModalOpen(false);
+      const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created));
+      setMsg(`Payment recorded (${created.receipt_number}). ${shareMsg}`);
     } catch (err: any) {
       setError(err.message);
     } finally {
