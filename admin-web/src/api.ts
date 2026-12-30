@@ -1,11 +1,31 @@
+const PROD_API_BASE = 'https://asuran-chit-fund-1.onrender.com';
+const LEGACY_OHIO_API_BASE = 'https://asuran-chit-fund.onrender.com';
+
 export function getApiBase(): string {
-  const saved = localStorage.getItem('cf_api_base');
-  if (saved) return saved.replace(/\/+$/, '');
-  if (import.meta.env.VITE_API_BASE) return String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '');
-  if (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') {
+  const isLocalDev =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('cf_api_base');
+    if (saved) {
+      const normalized = saved.replace(/\/+$/, '');
+      if (normalized === LEGACY_OHIO_API_BASE || !isLocalDev) {
+        localStorage.removeItem('cf_api_base');
+      } else {
+        return normalized;
+      }
+    }
+  }
+
+  if (isLocalDev) {
     return '/api';
   }
-  return 'https://asuran-chit-fund-1.onrender.com';
+  if (import.meta.env.VITE_API_BASE) {
+    const envUrl = String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '');
+    if (envUrl !== LEGACY_OHIO_API_BASE) return envUrl;
+  }
+  return PROD_API_BASE;
 }
 
 export const API_BASE = getApiBase();
