@@ -1,6 +1,6 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, Users, X } from 'lucide-react';
-import { apiFetch, clearApiCache } from './api';
+import { apiFetch, clearApiCache, isTokenExpiredOrInvalid } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
 import { MembersPage } from './pages/MembersPage';
@@ -27,10 +27,19 @@ type Page =
   | 'member_payments';
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('cf_token'));
-  const [user, setUser] = useState<UserSummary | null>(() => {
-    const raw = localStorage.getItem('cf_user');
-    return raw ? JSON.parse(raw) : null;
+  const [token, setToken] = useState<string | null>(() => {
+    const saved = localStorage.getItem('cf_token');
+    if (!saved || isTokenExpiredOrInvalid(saved)) {
+      localStorage.removeItem('cf_token');
+      localStorage.removeItem('cf_user');
+      return null;
+    }
+    return saved;
+  });
+  const [user, setUser] = useState<UserSummary | null>(null);
+  const [verifyingSession, setVerifyingSession] = useState<boolean>(() => {
+    const saved = localStorage.getItem('cf_token');
+    return Boolean(saved && !isTokenExpiredOrInvalid(saved));
   });
   const [page, setPage] = useState<Page>('dashboard');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -45,6 +54,53 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginErr, setLoginErr] = useState('');
 
+  useEffect(() => {
+    const onUnauthorized = () => {
+      localStorage.removeItem('cf_token');
+      localStorage.removeItem('cf_user');
+      clearApiCache();
+      setToken(null);
+      setUser(null);
+      setVerifyingSession(false);
+    };
+    window.addEventListener('cf:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('cf:unauthorized', onUnauthorized);
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      setUser(null);
+      setVerifyingSession(false);
+      return;
+    }
+    if (user) {
+      setVerifyingSession(false);
+      return;
+    }
+    let cancelled = false;
+    setVerifyingSession(true);
+    apiFetch<UserSummary>('/auth/me', token)
+      .then((verified) => {
+        if (cancelled) return;
+        setUser(verified);
+        setPage(verified.role === 'MEMBER' ? 'member_dashboard' : 'dashboard');
+      })
+      .catch(() => {
+        if (cancelled) return;
+        localStorage.removeItem('cf_token');
+        localStorage.removeItem('cf_user');
+        clearApiCache();
+        setToken(null);
+        setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setVerifyingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setLoginErr('');
@@ -54,9 +110,11 @@ export default function App() {
         body: JSON.stringify({ username, password }),
       });
       localStorage.setItem('cf_token', res.access_token);
-      localStorage.setItem('cf_user', JSON.stringify(res.user));
+      localStorage.removeItem('cf_user');
       setToken(res.access_token);
       setUser(res.user);
+      setVerifyingSession(false);
+      setPassword('');
       setPage(res.user.role === 'MEMBER' ? 'member_dashboard' : 'dashboard');
     } catch (err: any) {
       setLoginErr(err.message);
@@ -68,13 +126,29 @@ export default function App() {
       if (token) await apiFetch('/auth/logout', token, { method: 'POST' });
     } catch {
       // ignore
+    } finally {
+      localStorage.removeItem('cf_token');
+      localStorage.removeItem('cf_user');
+      clearApiCache();
+      setToken(null);
+      setUser(null);
+      setUsername('');
+      setPassword('');
+      setLoginErr('');
     }
-    localStorage.removeItem('cf_token');
-    localStorage.removeItem('cf_user');
-    clearApiCache();
-    setToken(null);
-    setUser(null);
   };
+
+  if (verifyingSession) {
+    return (
+      <div className="login-wrap">
+        <div className="login-box" style={{ textAlign: 'center' }}>
+          <img src="/logo.png" alt="Asuran Chits Logo" className="login-logo" />
+          <h2 style={{ marginTop: 0 }}>Asuran Chit Fund</h2>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Verifying session...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!token || !user) {
     return (

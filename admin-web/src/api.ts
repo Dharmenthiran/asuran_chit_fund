@@ -66,6 +66,20 @@ export function clearApiCache(): void {
   GET_CACHE.clear();
 }
 
+export function isTokenExpiredOrInvalid(token: string): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return true;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), '='));
+    const payload = JSON.parse(json);
+    if (!payload || typeof payload.exp !== 'number') return true;
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
 function invalidateCacheForMutation(path: string): void {
   if (path.includes('/payments')) {
     for (const k of GET_CACHE.keys()) {
@@ -126,6 +140,12 @@ export async function apiFetch<T>(
   }
   const res = await fetch(`${getApiBase()}${path}`, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/auth/login') && typeof window !== 'undefined') {
+      localStorage.removeItem('cf_token');
+      localStorage.removeItem('cf_user');
+      GET_CACHE.clear();
+      window.dispatchEvent(new CustomEvent('cf:unauthorized'));
+    }
     let detail = `Request failed (${res.status})`;
     try {
       const err = await res.json();

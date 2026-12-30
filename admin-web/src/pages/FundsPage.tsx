@@ -331,11 +331,19 @@ export function FundsPage({ token }: { token: string }) {
 
   const archiveFund = async (fundId: number) => {
     if (!window.confirm('Archive this chit fund?')) return;
-    await apiFetch(`/admin/funds/${fundId}`, token, {
-      method: 'PATCH',
-      body: JSON.stringify({ status: 'ARCHIVED' }),
-    });
-    openDetail(fundId);
+    setError('');
+    setMsg('');
+    try {
+      const updated = await apiFetch<ChitFund>(`/admin/funds/${fundId}`, token, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ARCHIVED' }),
+      });
+      setFunds((prev) => prev.map((f) => (f.id === fundId ? updated : f)));
+      setDetail((prev: any) => (prev && prev.fund?.id === fundId ? { ...prev, fund: updated } : prev));
+      setMsg(`Chit fund '${updated.fund_code}' archived.`);
+    } catch (err: any) {
+      setError(err.message);
+    }
   };
 
   const deleteFund = async (fundId: number, fundCode: string) => {
