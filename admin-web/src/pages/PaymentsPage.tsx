@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
+import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment } from '../types';
 
 interface LedgerReviewRow {
@@ -45,6 +46,7 @@ export function PaymentsPage({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
+  const [lastRecorded, setLastRecorded] = useState<Payment | null>(null);
 
   // Table Filters (Search, Member, Installment Month e.g. M1/1, Fund, Amount)
   const [filterSearch, setFilterSearch] = useState('');
@@ -306,6 +308,7 @@ export function PaymentsPage({ token }: { token: string }) {
         }),
       });
       setPayments((prev) => [created, ...prev]);
+      setLastRecorded(created);
       setMsg(`Payment recorded. Receipt: ${created.receipt_number}`);
       setModalOpen(false);
     } catch (err: any) {
@@ -347,6 +350,29 @@ export function PaymentsPage({ token }: { token: string }) {
     } catch (err: any) {
       setError(err.message);
     }
+  };
+
+  const toReceiptPayload = (p: Payment): ReceiptPayload => {
+    const memberPhone = members.find((m) => m.id === p.member_id)?.phone ?? null;
+    return {
+      receipt_number: p.receipt_number,
+      payment_date: p.payment_date,
+      created_at: p.created_at,
+      member_name: p.member_name ?? `Member #${p.member_id}`,
+      member_phone: memberPhone,
+      category_label: `${p.fund_name ?? `Fund #${p.fund_id}`} (Month ${p.month_number ?? ''})`,
+      amount: p.amount,
+      payment_method: p.payment_method,
+      reference_number: p.reference_number,
+      notes: p.notes,
+      received_by: p.received_by,
+      signature_data: p.signature_data,
+    };
+  };
+
+  const handleSendWhatsApp = async (p: Payment) => {
+    const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
+    setMsg(statusText);
   };
 
   const onSelectPhotoFund = async (fid: string) => {
@@ -427,6 +453,23 @@ export function PaymentsPage({ token }: { token: string }) {
           <button className="btn" onClick={handleExportPdf}>Export PDF</button>
         </div>
       </div>
+
+      {lastRecorded && (
+        <div className="alert alert-info row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+          <span>
+            Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
+          </span>
+          <div className="row-gap">
+            <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp(lastRecorded)}>
+              Send Receipt (WhatsApp / Share)
+            </button>
+            <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
+              Download Receipt PDF
+            </button>
+            <button type="button" className="btn" onClick={() => setLastRecorded(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
 
       {tab === 'photo' && (
         <div className="card">
@@ -641,6 +684,8 @@ export function PaymentsPage({ token }: { token: string }) {
                   </td>
                   <td>{p.notes ?? <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                   <td className="row-gap">
+                    <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
+                    <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
                     <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
                     <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
                   </td>
@@ -685,6 +730,8 @@ export function PaymentsPage({ token }: { token: string }) {
                   </div>
                 )}
                 <div className="row-gap">
+                  <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
+                  <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
                   <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
                   <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
                 </div>

@@ -291,6 +291,8 @@ def member_all_payments(
             "payment_method": p.payment_method,
             "reference_number": p.reference_number,
             "notes": p.notes,
+            "received_by": p.received_by,
+            "signature_data": p.signature_data,
             "status": p.status,
             "created_at": p.created_at.isoformat(),
         }

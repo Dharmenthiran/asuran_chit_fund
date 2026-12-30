@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR } from '../api';
+import { downloadPaymentReceiptPdf } from '../utils/receiptPdf';
 
 interface MemberPaymentRow {
   id: number;
@@ -15,6 +16,8 @@ interface MemberPaymentRow {
   payment_method: string;
   reference_number: string | null;
   notes: string | null;
+  received_by?: string | null;
+  signature_data?: string | null;
   status: string;
   created_at: string;
 }
@@ -256,12 +259,14 @@ export function MemberPaymentsPage({ token, memberName }: { token: string; membe
               <th>Month</th>
               <th>Method</th>
               <th className="num">Amount</th>
+              <th>Signature</th>
               <th>Notes</th>
+              <th>Receipt PDF</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
-              <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)' }}>No payments found.</td></tr>
+              <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--muted)' }}>No payments found.</td></tr>
             ) : (
               filtered.map((p) => (
                 <tr key={p.id}>
@@ -276,7 +281,40 @@ export function MemberPaymentsPage({ token, memberName }: { token: string; membe
                   <td>M{p.month_number}</td>
                   <td>{p.payment_method}</td>
                   <td className="num">{formatINR(p.amount)}</td>
+                  <td>
+                    {p.signature_data ? (
+                      <div>
+                        <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
+                        {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
+                    )}
+                  </td>
                   <td>{p.notes ?? '—'}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        downloadPaymentReceiptPdf({
+                          receipt_number: p.receipt_number,
+                          payment_date: p.payment_date,
+                          created_at: p.created_at,
+                          member_name: 'Member Receipt',
+                          category_label: `${p.fund_code ?? ''} ${p.fund_name ?? ''} (Month ${p.month_number ?? ''})`.trim(),
+                          amount: p.amount,
+                          payment_method: p.payment_method,
+                          reference_number: p.reference_number,
+                          notes: p.notes,
+                          received_by: p.received_by,
+                          signature_data: p.signature_data,
+                        })
+                      }
+                    >
+                      PDF
+                    </button>
+                  </td>
                 </tr>
               ))
             )}
