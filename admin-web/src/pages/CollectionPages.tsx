@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, openWhatsAppForNumber, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -747,9 +747,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     apiFetch<CollectionPlan[]>('/admin/collections/plans', token)
       .then(setPlans)
       .catch(() => {});
-    if (!isStaffUser) {
-      apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
-    }
+    apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
   };
 
   useEffect(() => {
@@ -878,6 +876,11 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     }
   };
 
+  const adminPhone = useMemo(
+    () => staffUsers.find((u) => !u.allowed_pages && u.role === 'ADMIN')?.phone ?? null,
+    [staffUsers],
+  );
+
   const toReceiptPayload = (p: CollectionPayment): ReceiptPayload => {
     const memberPhone = members.find((m) => m.id === p.collection_member_id)?.phone ?? null;
     return {
@@ -886,6 +889,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       created_at: p.created_at,
       member_name: p.member_name ? `${p.member_code ?? ''} — ${p.member_name}` : `Member #${p.collection_member_id}`,
       member_phone: memberPhone,
+      admin_phone: adminPhone,
       category_label: 'Collection Payment',
       amount: p.amount,
       payment_method: p.payment_method,
@@ -1007,8 +1011,13 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
             </span>
             <div className="row-gap">
               <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp(lastRecorded)}>
-                Send Receipt (WhatsApp / Share)
+                Send Receipt (WhatsApp)
               </button>
+              {adminPhone && (
+                <button type="button" className="btn" onClick={() => openWhatsAppForNumber(toReceiptPayload(lastRecorded), adminPhone)}>
+                  Send Admin WhatsApp
+                </button>
+              )}
               <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
                 Download Receipt PDF
               </button>

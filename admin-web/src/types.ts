@@ -2,6 +2,7 @@ export interface UserSummary {
   id: number;
   username: string;
   full_name?: string | null;
+  phone?: string | null;
   role: 'ADMIN' | 'MEMBER';
   allowed_pages?: string[] | null;
   member_id: number | null;

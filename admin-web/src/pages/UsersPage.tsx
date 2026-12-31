@@ -28,6 +28,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
   const [editingUser, setEditingUser] = useState<UserSummary | null>(null);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [allowedPages, setAllowedPages] = useState<string[]>(['payments', 'collection_payments']);
@@ -49,6 +50,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
     setEditingUser(null);
     setFullName('');
     setUsername('');
+    setPhone('');
     setPassword('');
     setShowPwd(false);
     setAllowedPages(['payments', 'collection_payments']);
@@ -59,9 +61,11 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
     setError('');
     setMsg('');
     setEditingUser(u);
-    setFullName(u.full_name ?? '');
+    const isSuper = u.allowed_pages === null || u.allowed_pages === undefined;
+    setFullName(u.full_name ?? (isSuper ? 'Admin' : ''));
     setUsername(u.username);
-    setPassword(u.password ?? '');
+    setPhone(u.phone ?? '');
+    setPassword(u.password ?? (isSuper ? '12345' : ''));
     setShowPwd(false);
     setAllowedPages(u.allowed_pages ?? AVAILABLE_ADMIN_PAGES.map((p) => p.key));
     setModalOpen(true);
@@ -79,39 +83,52 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
 
     const cleanName = fullName.trim();
     const cleanUsername = username.trim().toLowerCase();
-    if (!cleanName) {
-      setError('Name is required.');
-      return;
+    const cleanPhone = phone.replace(/\D/g, '');
+    const isEditingSuper = Boolean(editingUser && (editingUser.allowed_pages === null || editingUser.allowed_pages === undefined));
+
+    if (!isEditingSuper) {
+      if (!cleanName) {
+        setError('Name is required.');
+        return;
+      }
+      if (!cleanUsername || cleanUsername.length < 3) {
+        setError('Username must be at least 3 characters.');
+        return;
+      }
+      if (!editingUser && (!password || password.length < 5)) {
+        setError('Password must be at least 5 characters.');
+        return;
+      }
+      if (editingUser && password && password.length < 5) {
+        setError('Password must be at least 5 characters.');
+        return;
+      }
+      if (allowedPages.length === 0) {
+        setError('Select at least one page this user can access.');
+        return;
+      }
     }
-    if (!cleanUsername || cleanUsername.length < 3) {
-      setError('Username must be at least 3 characters.');
-      return;
-    }
-    if (!editingUser && (!password || password.length < 5)) {
-      setError('Password must be at least 5 characters.');
-      return;
-    }
-    if (editingUser && password && password.length < 5) {
-      setError('Password must be at least 5 characters.');
-      return;
-    }
-    if (allowedPages.length === 0) {
-      setError('Select at least one page this user can access.');
+    if (cleanPhone && cleanPhone.length !== 10) {
+      setError('Phone number must be exactly 10 digits (or leave blank).');
       return;
     }
 
     setSaving(true);
     try {
       if (editingUser) {
-        const isSuperAdmin = editingUser.allowed_pages === null;
         const updated = await apiFetch<UserSummary>(`/admin/users/${editingUser.id}`, token, {
           method: 'PUT',
-          body: JSON.stringify({
-            full_name: cleanName,
-            username: cleanUsername,
-            password: password.trim() ? password : null,
-            allowed_pages: isSuperAdmin ? undefined : allowedPages,
-          }),
+          body: JSON.stringify(
+            isEditingSuper
+              ? { phone: cleanPhone || null }
+              : {
+                  full_name: cleanName,
+                  username: cleanUsername,
+                  phone: cleanPhone || null,
+                  password: password.trim() ? password : null,
+                  allowed_pages: allowedPages,
+                },
+          ),
         });
         setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
         setMsg(`User "${updated.full_name || updated.username}" updated.`);
@@ -121,6 +138,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
           body: JSON.stringify({
             full_name: cleanName,
             username: cleanUsername,
+            phone: cleanPhone || null,
             password,
             role: 'ADMIN',
             allowed_pages: allowedPages,
@@ -180,6 +198,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
             <tr>
               <th>Name</th>
               <th>Username</th>
+              <th>Phone Number</th>
               <th>Password</th>
               <th>Allowed Pages</th>
               <th>Status</th>
@@ -192,12 +211,13 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
               const isVis = !!visiblePasswords[u.id];
               return (
                 <tr key={u.id}>
-                  <td><strong>{u.full_name || 'Main Admin'}</strong></td>
+                  <td><strong>{u.full_name || (isSuper ? 'Admin' : u.username)}</strong></td>
                   <td><code>{u.username}</code></td>
+                  <td>{u.phone ? u.phone : <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                   <td>
-                    {u.password ? (
+                    {u.password || isSuper ? (
                       <div className="row-gap">
-                        <span style={{ fontFamily: 'monospace' }}>{isVis ? u.password : '••••••'}</span>
+                        <span style={{ fontFamily: 'monospace' }}>{isVis ? (u.password || '12345') : '••••••'}</span>
                         <button
                           type="button"
                           className="btn"
@@ -255,15 +275,16 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
             return (
               <div key={u.id} className="mobile-list-card">
                 <div className="mobile-list-top">
-                  <span className="mobile-list-title">{u.full_name || 'Main Admin'} ({u.username})</span>
+                  <span className="mobile-list-title">{u.full_name || (isSuper ? 'Admin' : u.username)} ({u.username})</span>
                   <span className={`badge ${u.is_active ? 'badge-active' : 'badge-inactive'}`}>
                     {u.is_active ? 'ACTIVE' : 'INACTIVE'}
                   </span>
                 </div>
                 <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
+                  <span>Phone: {u.phone || '—'}</span>
                   <span>
-                    Pwd: {u.password ? (isVis ? u.password : '••••••') : 'Hashed'}
-                    {u.password && (
+                    Pwd: {u.password || isSuper ? (isVis ? (u.password || '12345') : '••••••') : 'Hashed'}
+                    {(u.password || isSuper) && (
                       <button
                         type="button"
                         className="btn"
@@ -314,6 +335,11 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
             </div>
             {error && <div className="alert alert-error">{error}</div>}
             <form onSubmit={handleSubmit}>
+              {editingUser && (editingUser.allowed_pages === null || editingUser.allowed_pages === undefined) && (
+                <div className="alert alert-info" style={{ marginBottom: 12 }}>
+                  Admin Name, Username & Password cannot be changed. You can update the Admin Phone Number below for WhatsApp receipts.
+                </div>
+              )}
               <div className="form-grid">
                 <div>
                   <label>Name *</label>
@@ -321,6 +347,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
                     placeholder="Receiver / Staff Name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
+                    readOnly={Boolean(editingUser && (editingUser.allowed_pages === null || editingUser.allowed_pages === undefined))}
                     required
                   />
                 </div>
@@ -330,7 +357,18 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
                     placeholder="Unique login username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
+                    readOnly={Boolean(editingUser && (editingUser.allowed_pages === null || editingUser.allowed_pages === undefined))}
                     required
+                  />
+                </div>
+                <div>
+                  <label>Phone Number (10 digits)</label>
+                  <input
+                    placeholder="10-digit WhatsApp number"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                   />
                 </div>
                 <div>
@@ -341,6 +379,7 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
                       placeholder="Min 5 characters"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      readOnly={Boolean(editingUser && (editingUser.allowed_pages === null || editingUser.allowed_pages === undefined))}
                       required={!editingUser}
                       style={{ paddingRight: 38 }}
                     />
@@ -438,3 +477,4 @@ export function UsersPage({ token, currentUser }: { token: string; currentUser: 
     </div>
   );
 }
+

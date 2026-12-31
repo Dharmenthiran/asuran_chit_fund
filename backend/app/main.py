@@ -32,17 +32,21 @@ def _ensure_initial_admin() -> None:
     username = os.getenv("INITIAL_ADMIN_USERNAME", "admin").strip().lower() or "admin"
     password = os.getenv("INITIAL_ADMIN_PASSWORD", "12345")
     with SessionLocal() as db:
-        has_admin = db.scalar(select(User.id).where(User.role == "ADMIN").limit(1))
-        if has_admin is None:
+        existing_admin = db.scalar(select(User).where(User.role == "ADMIN", User.allowed_pages.is_(None)).limit(1))
+        if existing_admin is None:
             db.add(
                 User(
                     username=username,
+                    full_name="Admin",
                     password_hash=hash_password(password),
                     role="ADMIN",
                     member_id=None,
                     is_active=True,
                 )
             )
+            db.commit()
+        elif not existing_admin.full_name:
+            existing_admin.full_name = "Admin"
             db.commit()
 
 

@@ -98,6 +98,7 @@ def get_current_user(
             id=user.id,
             username=user.username,
             full_name=user.full_name,
+            phone=user.phone,
             password_hash="",
             role=user.role,
             allowed_pages=user.allowed_pages,

@@ -476,6 +476,7 @@ def _user_to_out(u: User, *, include_password: bool = False) -> UserSummary:
         id=u.id,
         username=u.username,
         full_name=u.full_name,
+        phone=u.phone,
         role=u.role,
         allowed_pages=u.allowed_pages,
         member_id=u.member_id,
@@ -532,11 +533,13 @@ def create_user_account(
             )
 
     clean_name = body.full_name.strip() if body.full_name else None
+    clean_phone = body.phone.strip() if body.phone else None
     clean_pages = list(dict.fromkeys(body.allowed_pages)) if body.allowed_pages is not None else None
 
     user = User(
         username=normalized,
         full_name=clean_name,
+        phone=clean_phone,
         password_hash=hash_password(body.password),
         role=body.role,
         allowed_pages=clean_pages,
@@ -569,26 +572,32 @@ def update_user_account(
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
 
-    if body.username is not None:
-        normalized = body.username.strip().lower()
-        existing = db.scalar(select(User).where(User.username == normalized, User.id != user_id))
-        if existing is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Username '{normalized}' already exists. Please use a different username.",
-            )
-        user.username = normalized
+    is_super_admin = user.allowed_pages is None and user.role == "ADMIN"
 
-    if body.full_name is not None:
-        user.full_name = body.full_name.strip() or None
-    if body.password is not None and body.password.strip():
-        user.password_hash = hash_password(body.password)
-    if body.allowed_pages is not None:
-        user.allowed_pages = list(dict.fromkeys(body.allowed_pages))
-    if body.is_active is not None:
-        if user.id == admin.id and not body.is_active:
-            raise HTTPException(status_code=400, detail="Cannot deactivate your own admin account.")
-        user.is_active = body.is_active
+    if body.phone is not None:
+        user.phone = body.phone.strip() or None
+
+    if not is_super_admin:
+        if body.username is not None:
+            normalized = body.username.strip().lower()
+            existing = db.scalar(select(User).where(User.username == normalized, User.id != user_id))
+            if existing is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Username '{normalized}' already exists. Please use a different username.",
+                )
+            user.username = normalized
+
+        if body.full_name is not None:
+            user.full_name = body.full_name.strip() or None
+        if body.password is not None and body.password.strip():
+            user.password_hash = hash_password(body.password)
+        if body.allowed_pages is not None:
+            user.allowed_pages = list(dict.fromkeys(body.allowed_pages))
+        if body.is_active is not None:
+            if user.id == admin.id and not body.is_active:
+                raise HTTPException(status_code=400, detail="Cannot deactivate your own admin account.")
+            user.is_active = body.is_active
 
     record_audit(
         db,
@@ -596,7 +605,7 @@ def update_user_account(
         action="USER_UPDATED",
         entity_type="User",
         entity_id=user.id,
-        after_data={"username": user.username, "full_name": user.full_name, "allowed_pages": user.allowed_pages, "is_active": user.is_active},
+        after_data={"username": user.username, "full_name": user.full_name, "phone": user.phone, "allowed_pages": user.allowed_pages, "is_active": user.is_active},
     )
     db.commit()
     db.refresh(user)

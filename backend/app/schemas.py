@@ -19,6 +19,7 @@ class UserSummary(BaseModel):
     id: int
     username: str
     full_name: Optional[str] = None
+    phone: Optional[str] = None
     role: Literal["ADMIN", "MEMBER"]
     allowed_pages: Optional[list[str]] = None
     member_id: Optional[int] = None
@@ -40,6 +41,7 @@ class ChangePasswordRequest(BaseModel):
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=80)
     full_name: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=30)
     password: str = Field(min_length=5, max_length=128)
     role: Literal["ADMIN", "MEMBER"] = "ADMIN"
     allowed_pages: Optional[list[str]] = None
@@ -49,6 +51,7 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     username: Optional[str] = Field(default=None, min_length=3, max_length=80)
     full_name: Optional[str] = Field(default=None, max_length=160)
+    phone: Optional[str] = Field(default=None, max_length=30)
     password: Optional[str] = Field(default=None, min_length=5, max_length=128)
     allowed_pages: Optional[list[str]] = None
     is_active: Optional[bool] = None

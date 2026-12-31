@@ -57,6 +57,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
     full_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # ADMIN or MEMBER
     allowed_pages: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)

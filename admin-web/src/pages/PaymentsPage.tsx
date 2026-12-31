@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, openWhatsAppForNumber, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -84,9 +84,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
     apiFetch<Payment[]>('/admin/payments?status=CONFIRMED', token).then(setPayments).catch((e) => setError(e.message));
     apiFetch<ChitFund[]>('/admin/funds', token).then(setFunds).catch(() => {});
     apiFetch<Member[]>('/admin/members?status=ACTIVE', token).then(setMembers).catch(() => {});
-    if (!isStaffUser) {
-      apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
-    }
+    apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
   };
 
   useEffect(() => {
@@ -367,6 +365,11 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
     }
   };
 
+  const adminPhone = useMemo(
+    () => staffUsers.find((u) => !u.allowed_pages && u.role === 'ADMIN')?.phone ?? null,
+    [staffUsers],
+  );
+
   const toReceiptPayload = (p: Payment): ReceiptPayload => {
     const memberPhone = members.find((m) => m.id === p.member_id)?.phone ?? null;
     return {
@@ -375,6 +378,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
       created_at: p.created_at,
       member_name: p.member_name ?? `Member #${p.member_id}`,
       member_phone: memberPhone,
+      admin_phone: adminPhone,
       category_label: `${p.fund_name ?? `Fund #${p.fund_id}`} (Month ${p.month_number ?? ''})`,
       amount: p.amount,
       payment_method: p.payment_method,
@@ -476,8 +480,13 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
           </span>
           <div className="row-gap">
             <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp(lastRecorded)}>
-              Send Receipt (WhatsApp / Share)
+              Send Receipt (WhatsApp)
             </button>
+            {adminPhone && (
+              <button type="button" className="btn" onClick={() => openWhatsAppForNumber(toReceiptPayload(lastRecorded), adminPhone)}>
+                Send Admin WhatsApp
+              </button>
+            )}
             <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
               Download Receipt PDF
             </button>
