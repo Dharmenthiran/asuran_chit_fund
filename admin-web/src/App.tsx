@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
+import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { apiFetch, clearApiCache, isTokenExpiredOrInvalid } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
 import { MembersPage } from './pages/MembersPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { PreDepositsPage } from './pages/PreDepositsPage';
 import { ReportsAndSettingsPage } from './pages/ReportsAndSettingsPage';
 import { UsersPage } from './pages/UsersPage';
 import {
@@ -21,6 +22,7 @@ type Page =
   | 'funds'
   | 'members'
   | 'payments'
+  | 'pre_deposits'
   | 'reports'
   | 'collection_dashboard'
   | 'collection_members'
@@ -286,7 +288,7 @@ export default function App() {
   };
 
   const activePage: Page = canAccess(page) ? page : resolveInitialAdminPage(user);
-  const showChitSection = ['dashboard', 'funds', 'members', 'payments'].some((p) => canAccess(p as Page));
+  const showChitSection = ['dashboard', 'funds', 'members', 'payments', 'pre_deposits'].some((p) => canAccess(p as Page));
   const showCollectionSection = ['collection_dashboard', 'collection_members', 'collection_plans', 'collection_payments'].some((p) => canAccess(p as Page));
   const showAdminSection = ['users', 'reports'].some((p) => canAccess(p as Page));
 
@@ -367,6 +369,11 @@ export default function App() {
                 <CreditCard size={17} /> Payments
               </button>
             )}
+            {canAccess('pre_deposits') && (
+              <button className={`nav-btn ${activePage === 'pre_deposits' ? 'active' : ''}`} onClick={() => go('pre_deposits')}>
+                <Wallet size={17} /> Pre-Deposits
+              </button>
+            )}
           </>
         )}
 
@@ -410,6 +417,7 @@ export default function App() {
             {activePage === 'funds' && 'Chit Funds & Schedules'}
             {activePage === 'members' && 'Members & Login Accounts'}
             {activePage === 'payments' && 'Payments & Ledger Imports'}
+            {activePage === 'pre_deposits' && 'Chit — Pre-Deposits'}
             {activePage === 'reports' && 'Reports, Audit Logs & Backups'}
             {activePage === 'collection_dashboard' && 'Collection — Dashboard'}
             {activePage === 'collection_members' && 'Collection — Members'}
@@ -432,6 +440,7 @@ export default function App() {
         {activePage === 'funds' && <FundsPage token={token} />}
         {activePage === 'members' && <MembersPage token={token} />}
         {activePage === 'payments' && <PaymentsPage token={token} currentUser={user} />}
+        {activePage === 'pre_deposits' && <PreDepositsPage token={token} />}
         {activePage === 'reports' && <ReportsAndSettingsPage token={token} />}
         {activePage === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
         {activePage === 'collection_members' && <CollectionMembersPage token={token} />}

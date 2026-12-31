@@ -8,6 +8,7 @@ export const AVAILABLE_ADMIN_PAGES: Array<{ key: string; label: string; group: s
   { key: 'funds', label: 'Chit Funds', group: 'Chit' },
   { key: 'members', label: 'Chit Members', group: 'Chit' },
   { key: 'payments', label: 'Chit Payments', group: 'Chit' },
+  { key: 'pre_deposits', label: 'Chit Pre-Deposits', group: 'Chit' },
   { key: 'reports', label: 'Reports & Backups', group: 'Chit' },
   { key: 'collection_dashboard', label: 'Collection Dashboard', group: 'Collection' },
   { key: 'collection_members', label: 'Collection Members', group: 'Collection' },

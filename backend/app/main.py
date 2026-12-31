@@ -18,6 +18,7 @@ from app.routers import (
     admin_imports,
     admin_members,
     admin_payments,
+    admin_pre_deposits,
     admin_reports,
     auth,
     member_portal,
@@ -93,6 +94,7 @@ app.include_router(auth.router)
 app.include_router(admin_funds.router)
 app.include_router(admin_members.router)
 app.include_router(admin_payments.router)
+app.include_router(admin_pre_deposits.router)
 app.include_router(admin_imports.router)
 app.include_router(admin_reports.router)
 app.include_router(admin_collections.router)

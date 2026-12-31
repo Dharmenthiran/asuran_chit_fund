@@ -352,6 +352,30 @@ class CollectionPayment(Base):
     )
 
 
+class PreDeposit(Base):
+    __tablename__ = "pre_deposits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    receipt_number: Mapped[str] = mapped_column(String(60), unique=True, nullable=False, index=True)
+    fund_id: Mapped[int] = mapped_column(Integer, ForeignKey("chit_funds.id", ondelete="RESTRICT"), nullable=False, index=True)
+    member_id: Mapped[int] = mapped_column(Integer, ForeignKey("members.id", ondelete="RESTRICT"), nullable=False, index=True)
+    deposit_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(30), nullable=False, default="CASH")
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    fund: Mapped["ChitFund"] = relationship("ChitFund")
+    member: Mapped["Member"] = relationship("Member")
+
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_pre_deposits_amount"),
+        CheckConstraint("payment_method IN ('CASH', 'BANK_TRANSFER', 'UPI', 'OTHER')", name="ck_pre_deposits_method"),
+        Index("ix_pre_deposits_fund_member", "fund_id", "member_id"),
+    )
+
+
 class BackupSnapshot(Base):
     __tablename__ = "backup_snapshots"
 
