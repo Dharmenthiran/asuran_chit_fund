@@ -235,7 +235,8 @@ th { font-size: 12px; color: var(--muted); text-transform: uppercase; background
 }
 .modal-card.compact-modal {
   max-width: 760px;
-  padding: 14px 18px;
+  max-height: 94vh;
+  padding: 16px 20px;
 }
 .compact-grid {
   display: grid;

@@ -1453,7 +1453,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
               </div>
               <div style={{ marginBottom: 10 }}>
                 <label>Receiver Signature *</label>
-                <SignaturePad value={signatureData} onChange={setSignatureData} height={84} />
+                <SignaturePad value={signatureData} onChange={setSignatureData} height={150} />
               </div>
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
