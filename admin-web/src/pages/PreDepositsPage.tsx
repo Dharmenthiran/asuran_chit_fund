@@ -161,7 +161,7 @@ export function PreDepositsPage({ token }: { token: string }) {
       });
       setRecords((prev) => [created, ...prev]);
       setModalOpen(false);
-      setMsg(`Pre-deposit recorded (${created.receipt_number}) for ${created.member_name} — ${formatINR(created.amount)}.`);
+      setMsg(`Credit recorded (${created.receipt_number}) for ${created.member_name} — ${formatINR(created.amount)}.`);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -170,13 +170,13 @@ export function PreDepositsPage({ token }: { token: string }) {
   };
 
   const handleDelete = async (r: PreDepositRecord) => {
-    if (!window.confirm(`Delete pre-deposit ${r.receipt_number} (${formatINR(r.amount)} for ${r.member_name})?`)) return;
+    if (!window.confirm(`Delete credit ${r.receipt_number} (${formatINR(r.amount)} for ${r.member_name})?`)) return;
     setError('');
     setMsg('');
     try {
       await apiFetch(`/admin/pre-deposits/${r.id}`, token, { method: 'DELETE' });
       setRecords((prev) => prev.filter((x) => x.id !== r.id));
-      setMsg(`Pre-deposit ${r.receipt_number} deleted.`);
+      setMsg(`Credit ${r.receipt_number} deleted.`);
     } catch (err: any) {
       setError(err.message);
     }
@@ -188,9 +188,9 @@ export function PreDepositsPage({ token }: { token: string }) {
       {msg && <div className="alert alert-info">{msg}</div>}
 
       <div className="row-between" style={{ marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-        <button className="btn btn-primary" onClick={openModal}>+ Add Pre-Deposit</button>
+        <button className="btn btn-primary" onClick={openModal}>+ Add Credit</button>
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-          Showing <strong>{filteredRecords.length}</strong> entries · Total Pre-Amount: <strong>{formatINR(totalPreAmount)}</strong>
+          Showing <strong>{filteredRecords.length}</strong> entries · Total Credited: <strong>{formatINR(totalPreAmount)}</strong>
         </div>
       </div>
 
@@ -223,7 +223,7 @@ export function PreDepositsPage({ token }: { token: string }) {
               <th>Chit Fund</th>
               <th>Member</th>
               <th>Method</th>
-              <th className="num">Pre-Amount</th>
+              <th className="num">Credit Amount</th>
               <th>Notes</th>
               <th>Action</th>
             </tr>
@@ -232,7 +232,7 @@ export function PreDepositsPage({ token }: { token: string }) {
             {filteredRecords.length === 0 ? (
               <tr>
                 <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                  No pre-deposit records found.
+                  No credit records found.
                 </td>
               </tr>
             ) : (
@@ -259,7 +259,7 @@ export function PreDepositsPage({ token }: { token: string }) {
 
         <div className="mobile-only-cards">
           {filteredRecords.length === 0 ? (
-            <p style={{ textAlign: 'center', color: 'var(--muted)' }}>No pre-deposit records found.</p>
+            <p style={{ textAlign: 'center', color: 'var(--muted)' }}>No credit records found.</p>
           ) : (
             filteredRecords.map((r) => (
               <div key={r.id} className="mobile-list-card">
@@ -287,7 +287,7 @@ export function PreDepositsPage({ token }: { token: string }) {
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-card compact-modal" onClick={(e) => e.stopPropagation()}>
             <div className="row-between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>Add Pre-Deposit (Cash Given to Member)</h3>
+              <h3 style={{ margin: 0 }}>Add Credit (Cash Given to Member)</h3>
               <button className="btn" type="button" onClick={() => setModalOpen(false)}>Close</button>
             </div>
             {error && <div className="alert alert-error">{error}</div>}
@@ -329,7 +329,7 @@ export function PreDepositsPage({ token }: { token: string }) {
                   </select>
                 </div>
                 <div>
-                  <label>Pre-Amount (₹) *</label>
+                  <label>Credit Amount (₹) *</label>
                   <input
                     type="number"
                     step="0.01"
@@ -390,7 +390,7 @@ export function PreDepositsPage({ token }: { token: string }) {
                   type="submit"
                   disabled={saving || (selectedMemberInfo !== null && Number(selectedMemberInfo.remaining_allowed) <= 0)}
                 >
-                  {saving ? 'Saving...' : 'Save Pre-Deposit'}
+                  {saving ? 'Saving...' : 'Save Credit'}
                 </button>
               </div>
             </form>
@@ -400,3 +400,4 @@ export function PreDepositsPage({ token }: { token: string }) {
     </div>
   );
 }
+

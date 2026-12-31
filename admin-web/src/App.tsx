@@ -371,7 +371,7 @@ export default function App() {
             )}
             {canAccess('pre_deposits') && (
               <button className={`nav-btn ${activePage === 'pre_deposits' ? 'active' : ''}`} onClick={() => go('pre_deposits')}>
-                <Wallet size={17} /> Pre-Deposits
+                <Wallet size={17} /> Credits
               </button>
             )}
           </>
@@ -417,7 +417,7 @@ export default function App() {
             {activePage === 'funds' && 'Chit Funds & Schedules'}
             {activePage === 'members' && 'Members & Login Accounts'}
             {activePage === 'payments' && 'Payments & Ledger Imports'}
-            {activePage === 'pre_deposits' && 'Chit — Pre-Deposits'}
+            {activePage === 'pre_deposits' && 'Chit — Fund Credits'}
             {activePage === 'reports' && 'Reports, Audit Logs & Backups'}
             {activePage === 'collection_dashboard' && 'Collection — Dashboard'}
             {activePage === 'collection_members' && 'Collection — Members'}
