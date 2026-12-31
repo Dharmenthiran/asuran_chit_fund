@@ -47,7 +47,7 @@ if (typeof window !== 'undefined') {
 }
 
 export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | null = _cachedLogoDataUrl): jsPDF {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a5' });
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a5', compress: true });
   const pageW = doc.internal.pageSize.getWidth();
   let y = 36;
 
@@ -140,10 +140,14 @@ export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | n
   return doc;
 }
 
+function safePdfName(name: string): string {
+  return (name || 'Member').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Member';
+}
+
 export async function downloadPaymentReceiptPdf(data: ReceiptPayload): Promise<void> {
   const logo = await getLogoDataUrl();
   const doc = buildReceiptPdfDoc(data, logo);
-  doc.save(`${data.receipt_number}.pdf`);
+  doc.save(`${safePdfName(data.member_name)}_${data.receipt_number}.pdf`);
 }
 
 export function to10Digits(raw?: string | null): string {
@@ -184,55 +188,25 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     .join('\n');
 }
 
-export async function shareReceiptPdfAndText(
-  data: ReceiptPayload,
-  preferredPhone?: string | null,
-  label = 'Member',
-): Promise<{ message: string; needsTapToShare?: boolean }> {
-  const phone10 = to10Digits(preferredPhone ?? data.admin_phone ?? data.member_phone);
-  const summary = buildReceiptSummaryText(data);
-
-  const doc = buildReceiptPdfDoc(data, _cachedLogoDataUrl);
-  const blob = doc.output('blob');
-  const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
-
-  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({
-        title: `Receipt ${data.receipt_number}`,
-        text: summary,
-        files: [file],
-      });
-      return {
-        message: `Sent PDF & text via WhatsApp${phone10 ? ` (${label}: +91 ${phone10})` : ''}.`,
-      };
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        return { message: 'WhatsApp share cancelled.' };
-      }
-      return {
-        message: `Tap "Send WhatsApp (PDF + Text)" below to attach ${data.receipt_number}.pdf.`,
-        needsTapToShare: true,
-      };
-    }
-  }
-
-  if (phone10) {
-    window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    return {
-      message: `Opened WhatsApp for ${label} (+91 ${phone10}).`,
-    };
-  }
-  return { message: `No 10-digit WhatsApp number set for ${label}.` };
-}
-
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<{ message: string; needsTapToShare?: boolean }> {
   const adminPhone10 = to10Digits(data.admin_phone);
   const memberPhone10 = to10Digits(data.member_phone);
-  return shareReceiptPdfAndText(
-    data,
-    adminPhone10 || memberPhone10,
-    adminPhone10 ? 'Admin' : 'Member',
-  );
+  const summary = buildReceiptSummaryText(data);
+
+  if (adminPhone10) {
+    const opened = window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    if (opened) {
+      return { message: `Opened Admin WhatsApp chat (+91 ${adminPhone10}).` };
+    }
+    return {
+      message: `Tap "Open Admin WhatsApp (+91 ${adminPhone10})" below to send to Admin.`,
+      needsTapToShare: true,
+    };
+  }
+  if (memberPhone10) {
+    window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    return { message: `Admin phone not set — opened Member WhatsApp (+91 ${memberPhone10}).` };
+  }
+  return { message: 'Set Admin phone number on Users page to open Admin WhatsApp.' };
 }
 

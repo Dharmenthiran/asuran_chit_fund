@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { buildSmsHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, shareReceiptPdfAndText, to10Digits } from '../utils/receiptPdf';
+import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -1142,25 +1142,30 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
-      {pendingSharePayment && (
-        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={async () => {
-                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
-                setMsg(res.message);
-                if (!res.needsTapToShare) setPendingSharePayment(null);
-              }}
-            >
-              Send WhatsApp (PDF + Text)
-            </button>
-            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
+      {pendingSharePayment && (() => {
+        const rp = toReceiptPayload(pendingSharePayment);
+        const admWa = buildWhatsAppHref(rp, adminPhone);
+        return (
+          <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+            <span>Open Admin WhatsApp chat for <strong>{pendingSharePayment.member_name}</strong> ({pendingSharePayment.receipt_number}):</span>
+            <div className="row-gap">
+              {admWa && (
+                <a
+                  className="btn btn-primary"
+                  href={admWa}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: 'none' }}
+                  onClick={() => setPendingSharePayment(null)}
+                >
+                  Open Admin WhatsApp ({adminPhone})
+                </a>
+              )}
+              <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="row-between" style={{ marginBottom: 16 }}>
         <div className="row-gap mobile-actions-bar">
@@ -1244,23 +1249,21 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   <td className="row-gap">
                     {(() => {
                       const rp = toReceiptPayload(p);
-                      const hasPhone = Boolean(to10Digits(rp.member_phone));
+                      const waHref = buildWhatsAppHref(rp, rp.member_phone);
                       const smsHref = buildSmsHref(rp, rp.member_phone);
                       return (
                         <>
-                          {hasPhone && (
-                            <button
-                              type="button"
+                          {waHref && (
+                            <a
                               className="btn btn-primary"
-                              title="Send Member WhatsApp (PDF + Text)"
+                              href={waHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Send Member WhatsApp"
                               style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
-                              onClick={async () => {
-                                const res = await shareReceiptPdfAndText(rp, rp.member_phone, 'Member');
-                                setMsg(res.message);
-                              }}
                             >
                               <MessageCircle size={15} />
-                            </button>
+                            </a>
                           )}
                           {smsHref && (
                             <a
@@ -1318,23 +1321,21 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                 <div className="row-gap">
                   {(() => {
                     const rp = toReceiptPayload(p);
-                    const hasPhone = Boolean(to10Digits(rp.member_phone));
+                    const waHref = buildWhatsAppHref(rp, rp.member_phone);
                     const smsHref = buildSmsHref(rp, rp.member_phone);
                     return (
                       <>
-                        {hasPhone && (
-                          <button
-                            type="button"
+                        {waHref && (
+                          <a
                             className="btn btn-primary"
-                            title="Send Member WhatsApp (PDF + Text)"
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Send Member WhatsApp"
                             style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
-                            onClick={async () => {
-                              const res = await shareReceiptPdfAndText(rp, rp.member_phone, 'Member');
-                              setMsg(res.message);
-                            }}
                           >
                             <MessageCircle size={16} />
-                          </button>
+                          </a>
                         )}
                         {smsHref && (
                           <a
