@@ -41,6 +41,10 @@ async function getLogoDataUrl(): Promise<string | null> {
   }
 }
 
+if (typeof window !== 'undefined') {
+  void getLogoDataUrl();
+}
+
 export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | null = _cachedLogoDataUrl): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a5' });
   const pageW = doc.internal.pageSize.getWidth();
@@ -179,12 +183,12 @@ export async function sharePaymentReceiptWhatsApp(
   data: ReceiptPayload,
   preferredPhone?: string | null,
   label = 'Member',
-): Promise<string> {
+): Promise<{ message: string; needsTapToShare?: boolean }> {
   const phone10 = to10Digits(preferredPhone ?? data.member_phone ?? data.admin_phone);
   const summary = buildReceiptSummaryText(data);
 
-  const logo = await getLogoDataUrl();
-  const doc = buildReceiptPdfDoc(data, logo);
+  // Build PDF synchronously using preloaded logo so navigator.share keeps the user gesture
+  const doc = buildReceiptPdfDoc(data, _cachedLogoDataUrl);
   const blob = doc.output('blob');
   const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
 
@@ -195,20 +199,31 @@ export async function sharePaymentReceiptWhatsApp(
         text: summary,
         files: [file],
       });
-      return `Sent PDF & text via WhatsApp${phone10 ? ` (${label}: +91 ${phone10})` : ''}.`;
-    } catch {
-      // Fall through to wa.me text link if share cancelled or unsupported
+      return {
+        message: `Sent PDF & text via WhatsApp${phone10 ? ` (${label}: +91 ${phone10})` : ''}.`,
+      };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return { message: 'WhatsApp share cancelled.' };
+      }
+      // Browser blocked navigator.share after async API call; offer 1-tap button
+      return {
+        message: `Tap "Send WhatsApp (PDF + Text)" below to attach ${data.receipt_number}.pdf.`,
+        needsTapToShare: true,
+      };
     }
   }
 
   if (phone10) {
     window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    return `Opened WhatsApp for ${label} (+91 ${phone10}).`;
+    return {
+      message: `Opened WhatsApp for ${label} (+91 ${phone10}). (Desktop browsers only support text via wa.me; use Mobile to share PDF directly.)`,
+    };
   }
-  return `No 10-digit WhatsApp number set for ${label}.`;
+  return { message: `No 10-digit WhatsApp number set for ${label}.` };
 }
 
-export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<string> {
+export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<{ message: string; needsTapToShare?: boolean }> {
   const adminPhone10 = to10Digits(data.admin_phone);
   const memberPhone10 = to10Digits(data.member_phone);
   return sharePaymentReceiptWhatsApp(

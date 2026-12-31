@@ -280,6 +280,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [pendingSharePayment, setPendingSharePayment] = useState<CollectionPayment | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<CollectionMember | null>(null);
@@ -385,6 +386,25 @@ export function CollectionMembersPage({ token }: { token: string }) {
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
+      {pendingSharePayment && (
+        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => {
+                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
+                setMsg(res.message);
+                if (!res.needsTapToShare) setPendingSharePayment(null);
+              }}
+            >
+              Send WhatsApp (PDF + Text)
+            </button>
+            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 14 }}>
@@ -503,6 +523,7 @@ export function CollectionPlansPage({ token }: { token: string }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [pendingSharePayment, setPendingSharePayment] = useState<CollectionPayment | null>(null);
 
   // Create plan modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -614,6 +635,25 @@ export function CollectionPlansPage({ token }: { token: string }) {
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
+      {pendingSharePayment && (
+        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => {
+                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
+                setMsg(res.message);
+                if (!res.needsTapToShare) setPendingSharePayment(null);
+              }}
+            >
+              Send WhatsApp (PDF + Text)
+            </button>
+            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
@@ -837,6 +877,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   const [plans, setPlans] = useState<CollectionPlan[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [pendingSharePayment, setPendingSharePayment] = useState<CollectionPayment | null>(null);
 
   // Filters
   const [filterSearch, setFilterSearch] = useState('');
@@ -998,8 +1039,9 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       if (created.collection_plan_id) {
         apiFetch<CollectionPlan[]>('/admin/collections/plans', token).then(setPlans).catch(() => {});
       }
-      const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created, remainingAfter));
-      setMsg(`Collection payment recorded (${created.receipt_number}). ${shareMsg}`);
+      const shareRes = await sendPaymentReceiptWhatsApp(toReceiptPayload(created, remainingAfter));
+      setPendingSharePayment(shareRes.needsTapToShare ? created : null);
+      setMsg(`Collection payment recorded (${created.receipt_number}). ${shareRes.message}`);
     } catch (err: any) {
       setError(err.message);
     }
@@ -1038,8 +1080,8 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   };
 
   const handleSendWhatsApp = async (p: CollectionPayment) => {
-    const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
-    setMsg(statusText);
+    const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
+    setMsg(res.message);
   };
 
   const handleEditNotes = async (p: CollectionPayment) => {
@@ -1136,6 +1178,25 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
+      {pendingSharePayment && (
+        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
+          <div className="row-gap">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => {
+                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
+                setMsg(res.message);
+                if (!res.needsTapToShare) setPendingSharePayment(null);
+              }}
+            >
+              Send WhatsApp (PDF + Text)
+            </button>
+            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
+          </div>
+        </div>
+      )}
 
       <div className="row-between" style={{ marginBottom: 16 }}>
         <div className="row-gap mobile-actions-bar">
@@ -1229,7 +1290,10 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                               className="btn btn-primary"
                               title="Send Member WhatsApp (PDF + Text)"
                               style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
-                              onClick={async () => setMsg(await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member'))}
+                              onClick={async () => {
+  const res = await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member');
+  setMsg(res.message);
+}}
                             >
                               <MessageCircle size={15} />
                             </button>
@@ -1300,7 +1364,10 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                             className="btn btn-primary"
                             title="Send Member WhatsApp (PDF + Text)"
                             style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
-                            onClick={async () => setMsg(await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member'))}
+                            onClick={async () => {
+  const res = await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member');
+  setMsg(res.message);
+}}
                           >
                             <MessageCircle size={16} />
                           </button>
