@@ -13,6 +13,7 @@ export interface ReceiptPayload {
   payment_method: string;
   reference_number?: string | null;
   notes?: string | null;
+  remaining_amount?: string | null;
   received_by?: string | null;
   signature_data?: string | null;
 }
@@ -82,6 +83,9 @@ export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | n
     ['Method', data.payment_method],
     ['Amount Paid', formatINR(data.amount)],
   ];
+  if (data.remaining_amount !== undefined && data.remaining_amount !== null) {
+    rows.push(['Remaining Balance', formatINR(data.remaining_amount)]);
+  }
   if (data.reference_number) rows.push(['Reference', data.reference_number]);
   if (data.notes) rows.push(['Notes', data.notes]);
   if (data.received_by) rows.push(['Received By', data.received_by]);
@@ -149,6 +153,9 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     `Member: ${data.member_name}`,
     `Details: ${data.category_label}`,
     `Amount Paid: ${formatINR(data.amount)} (${data.payment_method})`,
+    data.remaining_amount !== undefined && data.remaining_amount !== null
+      ? `Remaining Balance: ${formatINR(data.remaining_amount)}`
+      : null,
     `Date: ${data.payment_date}`,
     data.received_by ? `Received By: ${data.received_by}` : null,
   ]
@@ -156,36 +163,69 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     .join('\n');
 }
 
-export function openWhatsAppForNumber(data: ReceiptPayload, rawPhone?: string | null): boolean {
+export async function sendReceiptToPhone(
+  data: ReceiptPayload,
+  rawPhone?: string | null,
+  recipientLabel = 'Recipient',
+): Promise<string> {
+  const phone10 = to10Digits(rawPhone);
+  const summary = buildReceiptSummaryText(data);
+
+  const logo = await getLogoDataUrl();
+  const doc = buildReceiptPdfDoc(data, logo);
+  const blob = doc.output('blob');
+  const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
+
+  if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        title: `Receipt ${data.receipt_number}`,
+        text: summary,
+        files: [file],
+      });
+      return `Shared receipt PDF for ${recipientLabel}${phone10 ? ` (+91 ${phone10})` : ''}.`;
+    } catch {
+      // Fallback to WhatsApp link below if share cancelled or unsupported
+    }
+  }
+
+  if (!phone10) {
+    return `${recipientLabel} has no 10-digit WhatsApp number.`;
+  }
+  window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+  return `Opened WhatsApp for ${recipientLabel} (+91 ${phone10}).`;
+}
+
+export async function openWhatsAppForNumber(data: ReceiptPayload, rawPhone?: string | null): Promise<boolean> {
   const phone10 = to10Digits(rawPhone);
   if (!phone10) return false;
-  const summary = buildReceiptSummaryText(data);
-  window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+  await sendReceiptToPhone(data, phone10, 'Admin');
   return true;
 }
 
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<string> {
   const memberPhone10 = to10Digits(data.member_phone);
   const adminPhone10 = to10Digits(data.admin_phone);
-  const summary = buildReceiptSummaryText(data);
 
-  const logo = await getLogoDataUrl();
-  const doc = buildReceiptPdfDoc(data, logo);
-  doc.save(`${data.receipt_number}.pdf`);
-
-  const targets: string[] = [];
+  const parts: string[] = [];
   if (memberPhone10) {
-    window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    targets.push(`Member +91 ${memberPhone10}`);
-  }
-  if (adminPhone10 && adminPhone10 !== memberPhone10) {
-    window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    targets.push(`Admin +91 ${adminPhone10}`);
+    parts.push(await sendReceiptToPhone(data, memberPhone10, 'Member'));
+  } else {
+    parts.push('Member has no 10-digit WhatsApp number.');
   }
 
-  if (targets.length === 0) {
-    return `Downloaded ${data.receipt_number}.pdf (no 10-digit WhatsApp number set for member or admin).`;
+  if (adminPhone10 && adminPhone10 !== memberPhone10) {
+    const summary = buildReceiptSummaryText(data);
+    const opened = window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    if (opened) {
+      parts.push(`Opened WhatsApp for Admin (+91 ${adminPhone10}).`);
+    } else {
+      parts.push(`Click "Send to Admin WhatsApp (+91 ${adminPhone10})" button below if popup was blocked.`);
+    }
+  } else if (!adminPhone10) {
+    parts.push('Set Admin phone number on the Users page to send to Admin too.');
   }
-  return `Downloaded ${data.receipt_number}.pdf and opened WhatsApp for ${targets.join(' & ')}.`;
+
+  return parts.join(' ');
 }
 

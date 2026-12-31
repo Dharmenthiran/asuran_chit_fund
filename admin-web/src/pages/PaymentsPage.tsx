@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, openWhatsAppForNumber, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, sendReceiptToPhone } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -479,14 +479,20 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
             Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
           </span>
           <div className="row-gap">
-            <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp(lastRecorded)}>
-              Send Receipt (WhatsApp)
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), toReceiptPayload(lastRecorded).member_phone, 'Member'))}
+            >
+              Send to Member WhatsApp
             </button>
-            {adminPhone && (
-              <button type="button" className="btn" onClick={() => openWhatsAppForNumber(toReceiptPayload(lastRecorded), adminPhone)}>
-                Send Admin WhatsApp
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), adminPhone, 'Admin'))}
+            >
+              Send to Admin WhatsApp {adminPhone ? `(${adminPhone})` : ''}
+            </button>
             <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
               Download Receipt PDF
             </button>

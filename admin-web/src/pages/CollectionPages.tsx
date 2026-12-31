@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, openWhatsAppForNumber, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, sendReceiptToPhone } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -866,10 +866,16 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       setPayments((prev) => [created, ...prev]);
       setLastRecorded(created);
       setModalOpen(false);
+      const matchedPlan = created.collection_plan_id
+        ? plans.find((pl) => pl.id === created.collection_plan_id)
+        : null;
+      const remainingAfter = matchedPlan
+        ? String(Math.max(Number(matchedPlan.remaining_amount) - Number(created.amount), 0))
+        : null;
       if (created.collection_plan_id) {
         apiFetch<CollectionPlan[]>('/admin/collections/plans', token).then(setPlans).catch(() => {});
       }
-      const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created));
+      const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created, remainingAfter));
       setMsg(`Collection payment recorded (${created.receipt_number}). ${shareMsg}`);
     } catch (err: any) {
       setError(err.message);
@@ -881,8 +887,15 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     [staffUsers],
   );
 
-  const toReceiptPayload = (p: CollectionPayment): ReceiptPayload => {
+  const getPlanRemaining = (p: CollectionPayment): string | null => {
+    if (!p.collection_plan_id) return null;
+    const pl = plans.find((x) => x.id === p.collection_plan_id);
+    return pl ? pl.remaining_amount : null;
+  };
+
+  const toReceiptPayload = (p: CollectionPayment, remainingOverride?: string | null): ReceiptPayload => {
     const memberPhone = members.find((m) => m.id === p.collection_member_id)?.phone ?? null;
+    const rem = remainingOverride !== undefined ? remainingOverride : getPlanRemaining(p);
     return {
       receipt_number: p.receipt_number,
       payment_date: p.payment_date,
@@ -890,11 +903,12 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       member_name: p.member_name ? `${p.member_code ?? ''} — ${p.member_name}` : `Member #${p.collection_member_id}`,
       member_phone: memberPhone,
       admin_phone: adminPhone,
-      category_label: 'Collection Payment',
+      category_label: p.plan_label ? `Collection (${p.plan_label})` : 'Collection Payment',
       amount: p.amount,
       payment_method: p.payment_method,
       reference_number: p.reference_number,
       notes: p.notes,
+      remaining_amount: rem,
       received_by: p.received_by,
       signature_data: p.signature_data,
     };
@@ -934,7 +948,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   };
 
   const handleExportExcel = () => {
-    const headers = ['Receipt', 'Payment Date', 'Recorded Time', 'Member Code', 'Member Name', 'Method', 'Amount (INR)', 'Notes'];
+    const headers = ['Receipt', 'Payment Date', 'Recorded Time', 'Member Code', 'Member Name', 'Method', 'Amount (INR)', 'Remaining (INR)', 'Notes'];
     const lines = [
       headers.map(safeCsv).join(','),
       ...filteredPayments.map((p) =>
@@ -946,6 +960,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
           p.member_name ?? '',
           p.payment_method,
           p.amount,
+          getPlanRemaining(p) ?? '',
           p.notes ?? '',
         ]
           .map(safeCsv)
@@ -975,15 +990,19 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     );
     autoTable(doc, {
       startY: 72,
-      head: [['Receipt', 'Date & Time', 'Member', 'Method', 'Amount (INR)', 'Notes']],
-      body: filteredPayments.map((p) => [
-        p.receipt_number,
-        `${p.payment_date} ${new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-        `${p.member_code ?? ''} - ${p.member_name ?? ''}`,
-        p.payment_method,
-        Number(p.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-        p.notes ?? '-',
-      ]),
+      head: [['Receipt', 'Date & Time', 'Member', 'Method', 'Amount (INR)', 'Remaining (INR)', 'Notes']],
+      body: filteredPayments.map((p) => {
+        const rem = getPlanRemaining(p);
+        return [
+          p.receipt_number,
+          `${p.payment_date} ${new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          `${p.member_code ?? ''} - ${p.member_name ?? ''}`,
+          p.payment_method,
+          Number(p.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          rem !== null ? Number(rem).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
+          p.notes ?? '-',
+        ];
+      }),
       styles: { fontSize: 8.5, cellPadding: 5 },
       headStyles: { fillColor: [29, 78, 216] },
     });
@@ -1010,14 +1029,20 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
               Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
             </span>
             <div className="row-gap">
-              <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp(lastRecorded)}>
-                Send Receipt (WhatsApp)
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), toReceiptPayload(lastRecorded).member_phone, 'Member'))}
+              >
+                Send to Member WhatsApp
               </button>
-              {adminPhone && (
-                <button type="button" className="btn" onClick={() => openWhatsAppForNumber(toReceiptPayload(lastRecorded), adminPhone)}>
-                  Send Admin WhatsApp
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), adminPhone, 'Admin'))}
+              >
+                Send to Admin WhatsApp {adminPhone ? `(${adminPhone})` : ''}
+              </button>
               <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
                 Download Receipt PDF
               </button>
