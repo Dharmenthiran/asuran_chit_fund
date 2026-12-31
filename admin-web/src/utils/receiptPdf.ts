@@ -54,8 +54,12 @@ export function formatISTDate(dateStr: string): string {
 export function formatISTTime(isoStr?: string): string {
   if (!isoStr) return '';
   try {
+    const trimmed = isoStr.trim();
+    // Turso/SQLite may return naive UTC strings without trailing 'Z' or offset; treat naive timestamps as UTC
+    const hasTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed);
+    const utcStr = hasTz ? trimmed : `${trimmed}Z`;
     return (
-      new Date(isoStr).toLocaleTimeString('en-IN', {
+      new Date(utcStr).toLocaleTimeString('en-IN', {
         timeZone: 'Asia/Kolkata',
         hour: '2-digit',
         minute: '2-digit',

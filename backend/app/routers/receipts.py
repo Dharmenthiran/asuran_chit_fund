@@ -160,13 +160,14 @@ def _render_receipt_pdf_bytes(
     draw.rounded_rectangle([w - 196, 108, w - 52, 146], radius=16, fill="#16a34a")
     draw.text((w - 124, 127), "CONFIRMED", fill="#ffffff", font=font_badge, anchor="mm")
 
-    # Meta bar (Receipt No & Date/Time in IST)
+    # Meta bar (Upper labels, below values — prevents any overlap for long receipt numbers)
     date_in, time_in = _fmt_ist_date_time(payment_date, created_at)
-    draw.rectangle([52, 202, w - 52, 268], fill="#f1f5f9", outline="#cbd5e1", width=2)
-    draw.text((72, 224), "Receipt:", fill="#475569", font=font_bold)
-    draw.text((168, 224), receipt_number, fill="#0f172a", font=font_reg)
-    draw.text((w - 395, 224), "Date & Time:", fill="#475569", font=font_bold)
-    draw.text((w - 258, 224), f"{date_in} {time_in}".strip(), fill="#0f172a", font=font_small)
+    draw.rectangle([52, 200, w - 52, 280], fill="#f1f5f9", outline="#cbd5e1", width=2)
+    draw.line([480, 210, 480, 270], fill="#cbd5e1", width=2)
+    draw.text((72, 212), "RECEIPT NUMBER", fill="#64748b", font=font_amt_lbl)
+    draw.text((72, 238), receipt_number, fill="#0f172a", font=font_bold)
+    draw.text((502, 212), "DATE & TIME (IST)", fill="#64748b", font=font_amt_lbl)
+    draw.text((502, 238), f"{date_in}  {time_in}".strip(), fill="#0f172a", font=font_bold)
 
     # Structured details table
     rows: list[tuple[str, str]] = [
@@ -182,7 +183,7 @@ def _render_receipt_pdf_bytes(
     if notes:
         rows.append(("Notes", notes))
 
-    table_top = 290
+    table_top = 302
     row_h = 58
     draw.rectangle([52, table_top, w - 52, table_top + row_h * len(rows)], outline="#cbd5e1", width=2)
     for idx, (label, val) in enumerate(rows):
