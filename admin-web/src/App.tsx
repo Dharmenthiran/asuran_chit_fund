@@ -440,7 +440,7 @@ export default function App() {
         {activePage === 'funds' && <FundsPage token={token} />}
         {activePage === 'members' && <MembersPage token={token} />}
         {activePage === 'payments' && <PaymentsPage token={token} currentUser={user} />}
-        {activePage === 'pre_deposits' && <PreDepositsPage token={token} />}
+        {activePage === 'pre_deposits' && <PreDepositsPage token={token} currentUser={user} />}
         {activePage === 'reports' && <ReportsAndSettingsPage token={token} />}
         {activePage === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
         {activePage === 'collection_members' && <CollectionMembersPage token={token} />}

@@ -25,6 +25,8 @@ class PreDepositCreate(BaseModel):
     amount: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
     payment_method: Literal["CASH", "BANK_TRANSFER", "UPI", "OTHER"] = "CASH"
     notes: Optional[str] = None
+    given_by_user_id: Optional[int] = None
+    given_by: Optional[str] = Field(default=None, max_length=120)
     signature_data: Optional[str] = Field(default=None, max_length=150000)
 
 
@@ -43,6 +45,8 @@ def _pre_deposit_dict(pd: PreDeposit) -> dict:
         "amount": str(pd.amount),
         "payment_method": pd.payment_method,
         "notes": pd.notes,
+        "given_by_user_id": pd.given_by_user_id,
+        "given_by": pd.given_by,
         "signature_data": pd.signature_data,
         "created_at": pd.created_at.isoformat(),
     }
@@ -158,6 +162,18 @@ def create_pre_deposit(
             ),
         )
 
+    giver_user_id: Optional[int] = None
+    giver_name: Optional[str] = body.given_by.strip() if body.given_by else None
+    if admin.allowed_pages is not None:
+        giver_user_id = admin.id
+        giver_name = (admin.full_name or admin.username).strip()
+    elif body.given_by_user_id is not None:
+        gu = db.get(User, body.given_by_user_id)
+        if gu is not None:
+            giver_user_id = gu.id
+            if not giver_name:
+                giver_name = (gu.full_name or gu.username).strip()
+
     rcpt = f"PRE-{body.deposit_date.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
     pd = PreDeposit(
         receipt_number=rcpt,
@@ -167,6 +183,8 @@ def create_pre_deposit(
         amount=body.amount,
         payment_method=body.payment_method,
         notes=body.notes.strip() if body.notes else None,
+        given_by_user_id=giver_user_id,
+        given_by=giver_name,
         signature_data=body.signature_data if body.signature_data else None,
         created_by=admin.id,
     )
@@ -195,6 +213,8 @@ def create_pre_deposit(
         "amount": str(pd.amount),
         "payment_method": pd.payment_method,
         "notes": pd.notes,
+        "given_by_user_id": pd.given_by_user_id,
+        "given_by": pd.given_by,
         "signature_data": pd.signature_data,
         "created_at": pd.created_at.isoformat(),
     }

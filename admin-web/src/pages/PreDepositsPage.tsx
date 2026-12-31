@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { apiFetch, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
 import { formatISTDate, formatISTTime } from '../utils/receiptPdf';
-import { ChitFund } from '../types';
+import { ChitFund, UserSummary } from '../types';
 
 interface PreDepositRecord {
   id: number;
@@ -18,6 +18,8 @@ interface PreDepositRecord {
   amount: string;
   payment_method: 'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER';
   notes: string | null;
+  given_by_user_id?: number | null;
+  given_by?: string | null;
   signature_data?: string | null;
   created_at: string;
 }
@@ -31,7 +33,9 @@ interface FundPreDepositMember {
   remaining_allowed: string;
 }
 
-export function PreDepositsPage({ token }: { token: string }) {
+export function PreDepositsPage({ token, currentUser }: { token: string; currentUser?: UserSummary }) {
+  const isStaffUser = Boolean(currentUser?.allowed_pages && currentUser.allowed_pages.length > 0);
+  const [staffUsers, setStaffUsers] = useState<UserSummary[]>([]);
   const [records, setRecords] = useState<PreDepositRecord[]>([]);
   const [funds, setFunds] = useState<ChitFund[]>([]);
   const [error, setError] = useState('');
@@ -53,6 +57,7 @@ export function PreDepositsPage({ token }: { token: string }) {
   const [depositDate, setDepositDate] = useState(new Date().toISOString().slice(0, 10));
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER'>('CASH');
   const [notes, setNotes] = useState('');
+  const [givenBy, setGivenBy] = useState('');
   const [signatureData, setSignatureData] = useState<string | null>(null);
 
   const load = () => {
@@ -61,6 +66,9 @@ export function PreDepositsPage({ token }: { token: string }) {
       .catch((e) => setError(e.message));
     apiFetch<ChitFund[]>('/admin/funds', token)
       .then(setFunds)
+      .catch(() => {});
+    apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token)
+      .then(setStaffUsers)
       .catch(() => {});
   };
 
@@ -96,6 +104,7 @@ export function PreDepositsPage({ token }: { token: string }) {
     setDepositDate(new Date().toISOString().slice(0, 10));
     setMethod('CASH');
     setNotes('');
+    setGivenBy(isStaffUser ? (currentUser?.full_name || currentUser?.username || '') : '');
     setSignatureData(null);
     setModalOpen(true);
   };
@@ -143,10 +152,18 @@ export function PreDepositsPage({ token }: { token: string }) {
       setError('Enter a valid pre-amount greater than 0.');
       return;
     }
+    const cleanGivenBy = givenBy.trim();
+    if (!cleanGivenBy) {
+      setError('Given By (Name) is mandatory.');
+      return;
+    }
     if (!signatureData) {
       setError('Signature is mandatory. Please sign before saving.');
       return;
     }
+    const matchedStaff = !isStaffUser
+      ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanGivenBy.toLowerCase())
+      : currentUser;
     if (selectedMemberInfo && numAmt > Number(selectedMemberInfo.remaining_allowed)) {
       setError(
         `Amount ${formatINR(numAmt)} exceeds remaining allowed ${formatINR(selectedMemberInfo.remaining_allowed)} (Fund total: ${formatINR(fundTotalValue)}, already collected: ${formatINR(selectedMemberInfo.already_collected)}).`,
@@ -165,6 +182,8 @@ export function PreDepositsPage({ token }: { token: string }) {
           amount,
           payment_method: method,
           notes: notes.trim() || null,
+          given_by_user_id: matchedStaff?.id ?? null,
+          given_by: cleanGivenBy,
           signature_data: signatureData,
         }),
       });
@@ -259,13 +278,16 @@ export function PreDepositsPage({ token }: { token: string }) {
                   <td className="num"><strong>{formatINR(r.amount)}</strong></td>
                   <td>
                     {r.signature_data ? (
-                      <img
-                        src={r.signature_data}
-                        alt="Signature"
-                        style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
-                      />
+                      <div>
+                        <img
+                          src={r.signature_data}
+                          alt="Signature"
+                          style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
+                        />
+                        {r.given_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.given_by}</div>}
+                      </div>
                     ) : (
-                      <span style={{ color: 'var(--muted)' }}>—</span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r.given_by || '—'}</span>
                     )}
                   </td>
                   <td>{r.notes ?? '—'}</td>
@@ -297,13 +319,18 @@ export function PreDepositsPage({ token }: { token: string }) {
                   <span>{r.receipt_number}</span>
                 </div>
                 {r.notes && <div style={{ fontSize: 12, marginBottom: 8 }}>{r.notes}</div>}
-                {r.signature_data && (
-                  <div style={{ marginBottom: 8 }}>
-                    <img
-                      src={r.signature_data}
-                      alt="Signature"
-                      style={{ height: 32, maxWidth: 110, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4, padding: 2 }}
-                    />
+                {(r.signature_data || r.given_by) && (
+                  <div className="row-gap" style={{ marginBottom: 8, alignItems: 'center' }}>
+                    {r.signature_data && (
+                      <img
+                        src={r.signature_data}
+                        alt="Signature"
+                        style={{ height: 32, maxWidth: 110, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4, padding: 2 }}
+                      />
+                    )}
+                    {r.given_by && (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>Given by: {r.given_by}</span>
+                    )}
                   </div>
                 )}
                 <button className="btn btn-danger" onClick={() => handleDelete(r)}>Delete</button>
@@ -406,6 +433,24 @@ export function PreDepositsPage({ token }: { token: string }) {
                     <option value="UPI">UPI</option>
                     <option value="OTHER">OTHER</option>
                   </select>
+                </div>
+                <div>
+                  <label>Given By (Name) *</label>
+                  <input
+                    list="credit-staff-givers"
+                    placeholder="Who gave cash (mandatory)"
+                    value={givenBy}
+                    onChange={(e) => setGivenBy(e.target.value)}
+                    readOnly={isStaffUser}
+                    required
+                  />
+                  {!isStaffUser && (
+                    <datalist id="credit-staff-givers">
+                      {staffUsers.filter((u) => u.is_active).map((u) => (
+                        <option key={u.id} value={u.full_name || u.username} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
                 <div>
                   <label>Notes</label>
