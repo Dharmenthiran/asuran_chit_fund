@@ -136,34 +136,35 @@ export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | n
   doc.line(32, y, pageW - 32, y);
   y += 18;
 
+  const sigX = data.proof_photo_data ? pageW / 2 + 10 : 36;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  doc.text('Receiver Signature:', 36, y);
+  if (data.proof_photo_data) {
+    doc.text('Reference:', 36, y);
+  }
+  doc.text('Receiver Signature:', sigX, y);
   y += 8;
+
+  if (data.proof_photo_data) {
+    try {
+      doc.addImage(data.proof_photo_data, 'JPEG', 36, y, 140, 60);
+    } catch {
+      // ignore invalid image
+    }
+  }
 
   if (data.signature_data) {
     try {
-      doc.addImage(data.signature_data, 'PNG', 36, y, 150, 50);
+      doc.addImage(data.signature_data, 'PNG', sigX, y, 150, 50);
     } catch {
       doc.setFont('helvetica', 'italic');
-      doc.text('(Signature attached)', 36, y + 16);
+      doc.text('(Signature attached)', sigX, y + 16);
     }
   } else {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(130);
-    doc.text('— Not signed —', 36, y + 16);
+    doc.text('— Not signed —', sigX, y + 16);
     doc.setTextColor(0);
-  }
-
-  if (data.proof_photo_data) {
-    try {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text('Payment Proof Photo:', pageW / 2 + 12, y - 8);
-      doc.addImage(data.proof_photo_data, 'JPEG', pageW / 2 + 12, y, 120, 62);
-    } catch {
-      // ignore invalid image
-    }
   }
   y += 66;
 

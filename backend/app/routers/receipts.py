@@ -209,11 +209,11 @@ def _render_receipt_pdf_bytes(
         draw.text((w // 2 + 48, amt_top + 18), "REMAINING BALANCE", fill="#1e40af", font=font_amt_lbl)
         draw.text((w // 2 + 48, amt_top + 48), _fmt_inr(remaining), fill="#b45309", font=font_amt_val)
 
-    # Proof Photo (left) & Signature (right) section
+    # Reference Photo (left) & Signature (right) section
     sig_top = amt_top + amt_h + 36
     if proof_photo_data:
         draw.rounded_rectangle([52, sig_top, 430, sig_top + 185], radius=10, fill="#ffffff", outline="#cbd5e1", width=2)
-        draw.text((70, sig_top + 14), "Payment Proof Photo", fill="#475569", font=font_amt_lbl)
+        draw.text((70, sig_top + 14), "Reference", fill="#475569", font=font_amt_lbl)
         photo_img = _decode_signature_image(proof_photo_data)
         if photo_img is not None:
             photo_img.thumbnail((340, 125))
