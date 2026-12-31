@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { apiFetch, formatINR } from '../api';
+import { SignaturePad } from '../components/SignaturePad';
 import { formatISTDate, formatISTTime } from '../utils/receiptPdf';
 import { ChitFund } from '../types';
 
@@ -17,6 +18,7 @@ interface PreDepositRecord {
   amount: string;
   payment_method: 'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER';
   notes: string | null;
+  signature_data?: string | null;
   created_at: string;
 }
 
@@ -51,6 +53,7 @@ export function PreDepositsPage({ token }: { token: string }) {
   const [depositDate, setDepositDate] = useState(new Date().toISOString().slice(0, 10));
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER'>('CASH');
   const [notes, setNotes] = useState('');
+  const [signatureData, setSignatureData] = useState<string | null>(null);
 
   const load = () => {
     apiFetch<PreDepositRecord[]>('/admin/pre-deposits', token)
@@ -93,6 +96,7 @@ export function PreDepositsPage({ token }: { token: string }) {
     setDepositDate(new Date().toISOString().slice(0, 10));
     setMethod('CASH');
     setNotes('');
+    setSignatureData(null);
     setModalOpen(true);
   };
 
@@ -139,6 +143,10 @@ export function PreDepositsPage({ token }: { token: string }) {
       setError('Enter a valid pre-amount greater than 0.');
       return;
     }
+    if (!signatureData) {
+      setError('Signature is mandatory. Please sign before saving.');
+      return;
+    }
     if (selectedMemberInfo && numAmt > Number(selectedMemberInfo.remaining_allowed)) {
       setError(
         `Amount ${formatINR(numAmt)} exceeds remaining allowed ${formatINR(selectedMemberInfo.remaining_allowed)} (Fund total: ${formatINR(fundTotalValue)}, already collected: ${formatINR(selectedMemberInfo.already_collected)}).`,
@@ -157,6 +165,7 @@ export function PreDepositsPage({ token }: { token: string }) {
           amount,
           payment_method: method,
           notes: notes.trim() || null,
+          signature_data: signatureData,
         }),
       });
       setRecords((prev) => [created, ...prev]);
@@ -224,6 +233,7 @@ export function PreDepositsPage({ token }: { token: string }) {
               <th>Member</th>
               <th>Method</th>
               <th className="num">Credit Amount</th>
+              <th>Signature</th>
               <th>Notes</th>
               <th>Action</th>
             </tr>
@@ -231,7 +241,7 @@ export function PreDepositsPage({ token }: { token: string }) {
           <tbody>
             {filteredRecords.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                <td colSpan={9} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                   No credit records found.
                 </td>
               </tr>
@@ -247,6 +257,17 @@ export function PreDepositsPage({ token }: { token: string }) {
                   <td>{r.member_code} — {r.member_name}</td>
                   <td>{r.payment_method}</td>
                   <td className="num"><strong>{formatINR(r.amount)}</strong></td>
+                  <td>
+                    {r.signature_data ? (
+                      <img
+                        src={r.signature_data}
+                        alt="Signature"
+                        style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
+                      />
+                    ) : (
+                      <span style={{ color: 'var(--muted)' }}>—</span>
+                    )}
+                  </td>
                   <td>{r.notes ?? '—'}</td>
                   <td>
                     <button className="btn btn-danger" onClick={() => handleDelete(r)}>Delete</button>
@@ -276,6 +297,15 @@ export function PreDepositsPage({ token }: { token: string }) {
                   <span>{r.receipt_number}</span>
                 </div>
                 {r.notes && <div style={{ fontSize: 12, marginBottom: 8 }}>{r.notes}</div>}
+                {r.signature_data && (
+                  <div style={{ marginBottom: 8 }}>
+                    <img
+                      src={r.signature_data}
+                      alt="Signature"
+                      style={{ height: 32, maxWidth: 110, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4, padding: 2 }}
+                    />
+                  </div>
+                )}
                 <button className="btn btn-danger" onClick={() => handleDelete(r)}>Delete</button>
               </div>
             ))
@@ -381,6 +411,11 @@ export function PreDepositsPage({ token }: { token: string }) {
                   <label>Notes</label>
                   <input placeholder="Optional notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
+              </div>
+
+              <div style={{ marginBottom: 10 }}>
+                <label>Receiver Signature *</label>
+                <SignaturePad value={signatureData} onChange={setSignatureData} height={105} />
               </div>
 
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>

@@ -25,6 +25,7 @@ class PreDepositCreate(BaseModel):
     amount: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
     payment_method: Literal["CASH", "BANK_TRANSFER", "UPI", "OTHER"] = "CASH"
     notes: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=150000)
 
 
 def _pre_deposit_dict(pd: PreDeposit) -> dict:
@@ -42,6 +43,7 @@ def _pre_deposit_dict(pd: PreDeposit) -> dict:
         "amount": str(pd.amount),
         "payment_method": pd.payment_method,
         "notes": pd.notes,
+        "signature_data": pd.signature_data,
         "created_at": pd.created_at.isoformat(),
     }
 
@@ -165,6 +167,7 @@ def create_pre_deposit(
         amount=body.amount,
         payment_method=body.payment_method,
         notes=body.notes.strip() if body.notes else None,
+        signature_data=body.signature_data if body.signature_data else None,
         created_by=admin.id,
     )
     db.add(pd)
@@ -192,6 +195,7 @@ def create_pre_deposit(
         "amount": str(pd.amount),
         "payment_method": pd.payment_method,
         "notes": pd.notes,
+        "signature_data": pd.signature_data,
         "created_at": pd.created_at.isoformat(),
     }
 
@@ -208,3 +212,4 @@ def delete_pre_deposit(
     db.delete(pd)
     db.commit()
     return {"message": "Pre-deposit deleted."}
+
