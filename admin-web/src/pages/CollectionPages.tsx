@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -716,7 +716,6 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   const [plans, setPlans] = useState<CollectionPlan[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
-  const [lastRecorded, setLastRecorded] = useState<CollectionPayment | null>(null);
 
   // Filters
   const [filterSearch, setFilterSearch] = useState('');
@@ -868,7 +867,6 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
         }),
       });
       setPayments((prev) => [created, ...prev]);
-      setLastRecorded(created);
       setModalOpen(false);
       const matchedPlan = created.collection_plan_id
         ? plans.find((pl) => pl.id === created.collection_plan_id)
@@ -919,7 +917,6 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   };
 
   const handleSendWhatsApp = async (p: CollectionPayment) => {
-    setLastRecorded(p);
     const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
     setMsg(statusText);
   };
@@ -1028,46 +1025,6 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       </div>
 
       <div className="card">
-        {lastRecorded && (() => {
-          const rp = toReceiptPayload(lastRecorded);
-          const memWa = buildWhatsAppHref(rp, rp.member_phone);
-          const memSms = buildSmsHref(rp, rp.member_phone);
-          const admWa = buildWhatsAppHref(rp, adminPhone);
-          const admSms = buildSmsHref(rp, adminPhone);
-          return (
-            <div className="alert alert-info row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-              <span>
-                Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
-              </span>
-              <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-                {memWa && (
-                  <a className="btn btn-primary" href={memWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                    Member WhatsApp
-                  </a>
-                )}
-                {memSms && (
-                  <a className="btn" href={memSms} style={{ textDecoration: 'none' }}>
-                    Member SMS
-                  </a>
-                )}
-                {admWa && (
-                  <a className="btn btn-primary" href={admWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                    Admin WhatsApp ({adminPhone})
-                  </a>
-                )}
-                {admSms && (
-                  <a className="btn" href={admSms} style={{ textDecoration: 'none' }}>
-                    Admin SMS
-                  </a>
-                )}
-                <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>
-                  Download Receipt PDF
-                </button>
-                <button type="button" className="btn" onClick={() => setLastRecorded(null)}>Dismiss</button>
-              </div>
-            </div>
-          );
-        })()}
         <div className="row-between" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>
             Collection Payments ({filteredPayments.length}{filteredPayments.length !== payments.length ? ` of ${payments.length}` : ''})

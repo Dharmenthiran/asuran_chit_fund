@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -48,7 +48,6 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
-  const [lastRecorded, setLastRecorded] = useState<Payment | null>(null);
 
   // Table Filters (Search, Member, Installment Month e.g. M1/1, Fund, Amount)
   const [filterSearch, setFilterSearch] = useState('');
@@ -324,7 +323,6 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
         }),
       });
       setPayments((prev) => [created, ...prev]);
-      setLastRecorded(created);
       setModalOpen(false);
       const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created));
       setMsg(`Payment recorded (${created.receipt_number}). ${shareMsg}`);
@@ -394,7 +392,6 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
   };
 
   const handleSendWhatsApp = async (p: Payment) => {
-    setLastRecorded(p);
     const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
     setMsg(statusText);
   };
@@ -477,47 +474,6 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
           <button className="btn" onClick={handleExportPdf}>Export PDF</button>
         </div>
       </div>
-
-      {lastRecorded && (() => {
-        const rp = toReceiptPayload(lastRecorded);
-        const memWa = buildWhatsAppHref(rp, rp.member_phone);
-        const memSms = buildSmsHref(rp, rp.member_phone);
-        const admWa = buildWhatsAppHref(rp, adminPhone);
-        const admSms = buildSmsHref(rp, adminPhone);
-        return (
-          <div className="alert alert-info row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-            <span>
-              Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
-            </span>
-            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
-              {memWa && (
-                <a className="btn btn-primary" href={memWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                  Member WhatsApp
-                </a>
-              )}
-              {memSms && (
-                <a className="btn" href={memSms} style={{ textDecoration: 'none' }}>
-                  Member SMS
-                </a>
-              )}
-              {admWa && (
-                <a className="btn btn-primary" href={admWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                  Admin WhatsApp ({adminPhone})
-                </a>
-              )}
-              {admSms && (
-                <a className="btn" href={admSms} style={{ textDecoration: 'none' }}>
-                  Admin SMS
-                </a>
-              )}
-              <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>
-                Download Receipt PDF
-              </button>
-              <button type="button" className="btn" onClick={() => setLastRecorded(null)}>Dismiss</button>
-            </div>
-          </div>
-        );
-      })()}
 
       {tab === 'photo' && (
         <div className="card">
