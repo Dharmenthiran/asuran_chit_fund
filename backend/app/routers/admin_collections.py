@@ -8,11 +8,11 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import require_admin
-from app.models import CollectionMember, CollectionPayment, User
+from app.models import CollectionMember, CollectionPayment, CollectionPlan, User
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/admin/collections", tags=["Admin - Collection Module"])
@@ -36,8 +36,18 @@ class CollectionMemberUpdate(BaseModel):
     status: Optional[Literal["ACTIVE", "INACTIVE"]] = None
 
 
+class CollectionPlanCreate(BaseModel):
+    collection_member_id: int
+    total_cash_given: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
+    collection_plan: Literal["DAILY", "WEEKLY", "MONTHLY"]
+    installment_amount: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
+    start_date: date
+    notes: Optional[str] = None
+
+
 class CollectionPaymentCreate(BaseModel):
     collection_member_id: int
+    collection_plan_id: Optional[int] = None
     payment_date: date
     amount: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
     payment_method: Literal["CASH", "BANK_TRANSFER", "UPI", "OTHER"]
@@ -74,6 +84,8 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "id": p.id,
         "receipt_number": p.receipt_number,
         "collection_member_id": p.collection_member_id,
+        "collection_plan_id": p.collection_plan_id,
+        "plan_label": f"{p.plan.collection_plan} · ₹{p.plan.installment_amount}" if p.plan else None,
         "member_code": p.member.member_code if p.member else None,
         "member_name": p.member.full_name if p.member else None,
         "payment_date": p.payment_date.isoformat(),
@@ -87,6 +99,46 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "reversal_reason": p.reversal_reason,
         "created_at": p.created_at.isoformat(),
     }
+
+
+def _plan_dict(
+    plan: CollectionPlan,
+    total_collected: Decimal = Decimal("0.00"),
+    payment_count: int = 0,
+) -> dict:
+    total_cash = Decimal(plan.total_cash_given)
+    remaining = max(total_cash - total_collected, Decimal("0.00"))
+    return {
+        "id": plan.id,
+        "collection_member_id": plan.collection_member_id,
+        "member_code": plan.member.member_code if plan.member else None,
+        "member_name": plan.member.full_name if plan.member else None,
+        "member_phone": plan.member.phone if plan.member else None,
+        "total_cash_given": str(total_cash),
+        "collection_plan": plan.collection_plan,
+        "installment_amount": str(plan.installment_amount),
+        "total_collected": str(total_collected),
+        "remaining_amount": str(remaining),
+        "payment_count": payment_count,
+        "start_date": plan.start_date.isoformat(),
+        "notes": plan.notes,
+        "status": "COMPLETED" if remaining <= Decimal("0.00") else plan.status,
+        "created_at": plan.created_at.isoformat(),
+    }
+
+
+def _sync_plan_completion(db: Session, plan_id: int) -> None:
+    plan = db.get(CollectionPlan, plan_id)
+    if plan is None:
+        return
+    collected_raw = db.scalar(
+        select(func.coalesce(func.sum(CollectionPayment.amount), 0)).where(
+            CollectionPayment.collection_plan_id == plan_id,
+            CollectionPayment.status == "CONFIRMED",
+        )
+    )
+    collected = Decimal(str(collected_raw or "0.00"))
+    plan.status = "COMPLETED" if collected >= Decimal(plan.total_cash_given) else "ACTIVE"
 
 
 @router.get("/dashboard")
@@ -249,6 +301,146 @@ def delete_collection_member(
     return {"message": f"Collection member '{m.full_name}' deleted."}
 
 
+@router.get("/plans")
+def list_collection_plans(
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    member_id: Optional[int] = Query(default=None),
+):
+    stmt = (
+        select(CollectionPlan)
+        .options(selectinload(CollectionPlan.member))
+        .order_by(CollectionPlan.created_at.desc(), CollectionPlan.id.desc())
+    )
+    if member_id is not None:
+        stmt = stmt.where(CollectionPlan.collection_member_id == member_id)
+    plans = db.scalars(stmt).all()
+    if not plans:
+        return []
+
+    plan_ids = [p.id for p in plans]
+    agg_rows = db.execute(
+        select(
+            CollectionPayment.collection_plan_id,
+            func.coalesce(func.sum(CollectionPayment.amount), 0),
+            func.count(CollectionPayment.id),
+        )
+        .where(
+            CollectionPayment.collection_plan_id.in_(plan_ids),
+            CollectionPayment.status == "CONFIRMED",
+        )
+        .group_by(CollectionPayment.collection_plan_id)
+    ).all()
+    agg_map = {
+        row[0]: (Decimal(str(row[1] or "0.00")), int(row[2] or 0))
+        for row in agg_rows
+    }
+    return [
+        _plan_dict(pl, *agg_map.get(pl.id, (Decimal("0.00"), 0)))
+        for pl in plans
+    ]
+
+
+@router.post("/plans", status_code=status.HTTP_201_CREATED)
+def create_collection_plan(
+    body: CollectionPlanCreate,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    m = db.get(CollectionMember, body.collection_member_id)
+    if m is None:
+        raise HTTPException(status_code=404, detail="Collection member not found.")
+    if m.status != "ACTIVE":
+        raise HTTPException(status_code=400, detail="Collection member is inactive.")
+    plan = CollectionPlan(
+        collection_member_id=m.id,
+        total_cash_given=body.total_cash_given,
+        collection_plan=body.collection_plan,
+        installment_amount=body.installment_amount,
+        start_date=body.start_date,
+        notes=body.notes.strip() if body.notes else None,
+        status="ACTIVE",
+    )
+    db.add(plan)
+    db.flush()
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        action="COLLECTION_PLAN_CREATED",
+        entity_type="CollectionPlan",
+        entity_id=plan.id,
+        after_data={
+            "member_id": m.id,
+            "total_cash_given": plan.total_cash_given,
+            "collection_plan": plan.collection_plan,
+            "installment_amount": plan.installment_amount,
+        },
+    )
+    db.commit()
+    return {
+        "id": plan.id,
+        "collection_member_id": m.id,
+        "member_code": m.member_code,
+        "member_name": m.full_name,
+        "member_phone": m.phone,
+        "total_cash_given": str(plan.total_cash_given),
+        "collection_plan": plan.collection_plan,
+        "installment_amount": str(plan.installment_amount),
+        "total_collected": "0.00",
+        "remaining_amount": str(plan.total_cash_given),
+        "payment_count": 0,
+        "start_date": plan.start_date.isoformat(),
+        "notes": plan.notes,
+        "status": plan.status,
+        "created_at": plan.created_at.isoformat(),
+    }
+
+
+@router.get("/plans/{plan_id}")
+def get_collection_plan_detail(
+    plan_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    plan = db.scalar(
+        select(CollectionPlan)
+        .options(selectinload(CollectionPlan.member))
+        .where(CollectionPlan.id == plan_id)
+    )
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Collection plan not found.")
+    payments = db.scalars(
+        select(CollectionPayment)
+        .options(selectinload(CollectionPayment.member), selectinload(CollectionPayment.plan))
+        .where(CollectionPayment.collection_plan_id == plan_id, CollectionPayment.status == "CONFIRMED")
+        .order_by(CollectionPayment.payment_date.desc(), CollectionPayment.id.desc())
+    ).all()
+    total_collected = sum((Decimal(p.amount) for p in payments), Decimal("0.00"))
+    return {
+        "plan": _plan_dict(plan, total_collected=total_collected, payment_count=len(payments)),
+        "payments": [_payment_dict(p) for p in payments],
+    }
+
+
+@router.delete("/plans/{plan_id}")
+def delete_collection_plan(
+    plan_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    plan = db.get(CollectionPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Collection plan not found.")
+    pay_count = db.scalar(
+        select(func.count(CollectionPayment.id)).where(CollectionPayment.collection_plan_id == plan_id)
+    ) or 0
+    if pay_count > 0:
+        raise HTTPException(status_code=409, detail="Cannot delete plan with existing payment records.")
+    db.delete(plan)
+    db.commit()
+    return {"message": "Collection plan deleted."}
+
+
 @router.get("/payments")
 def list_collection_payments(
     admin: Annotated[User, Depends(require_admin)],
@@ -273,10 +465,16 @@ def record_collection_payment(
     if m.status != "ACTIVE":
         raise HTTPException(status_code=400, detail="Collection member is inactive.")
 
+    if body.collection_plan_id is not None:
+        plan = db.get(CollectionPlan, body.collection_plan_id)
+        if plan is None or plan.collection_member_id != m.id:
+            raise HTTPException(status_code=400, detail="Collection plan does not belong to selected member.")
+
     rcpt = f"COL-{body.payment_date.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
     p = CollectionPayment(
         receipt_number=rcpt,
         collection_member_id=m.id,
+        collection_plan_id=body.collection_plan_id,
         payment_date=body.payment_date,
         amount=body.amount,
         payment_method=body.payment_method,
@@ -289,6 +487,8 @@ def record_collection_payment(
     )
     db.add(p)
     db.flush()
+    if body.collection_plan_id is not None:
+        _sync_plan_completion(db, body.collection_plan_id)
     record_audit(
         db,
         actor_user_id=admin.id,
@@ -344,6 +544,8 @@ def reverse_collection_payment(
     p.reversal_reason = body.reason.strip()
     p.reversed_by = admin.id
     p.reversed_at = datetime.now(timezone.utc)
+    if p.collection_plan_id is not None:
+        _sync_plan_completion(db, p.collection_plan_id)
     record_audit(
         db,
         actor_user_id=admin.id,

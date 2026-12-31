@@ -10,6 +10,7 @@ import {
   CollectionDashboardPage,
   CollectionMembersPage,
   CollectionPaymentsPage,
+  CollectionPlansPage,
 } from './pages/CollectionPages';
 import { MemberDashboardPage, MemberPaymentsPage } from './pages/MemberPortalPages';
 import { UserSummary } from './types';
@@ -22,6 +23,7 @@ type Page =
   | 'reports'
   | 'collection_dashboard'
   | 'collection_members'
+  | 'collection_plans'
   | 'collection_payments'
   | 'member_dashboard'
   | 'member_payments';
@@ -315,6 +317,12 @@ export default function App() {
           <Users size={17} /> Members
         </button>
         <button
+          className={`nav-btn ${page === 'collection_plans' ? 'active' : ''}`}
+          onClick={() => go('collection_plans')}
+        >
+          <Landmark size={17} /> Collection Plans
+        </button>
+        <button
           className={`nav-btn ${page === 'collection_payments' ? 'active' : ''}`}
           onClick={() => go('collection_payments')}
         >
@@ -345,6 +353,7 @@ export default function App() {
             {page === 'reports' && 'Reports, Audit Logs & Backups'}
             {page === 'collection_dashboard' && 'Collection — Dashboard'}
             {page === 'collection_members' && 'Collection — Members'}
+            {page === 'collection_plans' && 'Collection — Plans & Cash Given'}
             {page === 'collection_payments' && 'Collection — Payments'}
           </h1>
           <button
@@ -365,6 +374,7 @@ export default function App() {
         {page === 'reports' && <ReportsAndSettingsPage token={token} />}
         {page === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
         {page === 'collection_members' && <CollectionMembersPage token={token} />}
+        {page === 'collection_plans' && <CollectionPlansPage token={token} />}
         {page === 'collection_payments' && <CollectionPaymentsPage token={token} />}
       </main>
     </div>

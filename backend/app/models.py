@@ -271,10 +271,40 @@ class CollectionMember(Base):
     )
 
     payments: Mapped[list["CollectionPayment"]] = relationship("CollectionPayment", back_populates="member")
+    plans: Mapped[list["CollectionPlan"]] = relationship("CollectionPlan", back_populates="member")
 
     __table_args__ = (
         CheckConstraint("collection_plan IN ('DAILY', 'WEEKLY', 'MONTHLY')", name="ck_col_members_plan"),
         CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_col_members_status"),
+    )
+
+
+class CollectionPlan(Base):
+    __tablename__ = "collection_plans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    collection_member_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("collection_members.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    total_cash_given: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    collection_plan: Mapped[str] = mapped_column(String(20), nullable=False, default="MONTHLY")
+    installment_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    member: Mapped["CollectionMember"] = relationship("CollectionMember", back_populates="plans")
+    payments: Mapped[list["CollectionPayment"]] = relationship("CollectionPayment", back_populates="plan")
+
+    __table_args__ = (
+        CheckConstraint("total_cash_given > 0", name="ck_col_plans_total_cash"),
+        CheckConstraint("installment_amount > 0", name="ck_col_plans_installment"),
+        CheckConstraint("collection_plan IN ('DAILY', 'WEEKLY', 'MONTHLY')", name="ck_col_plans_type"),
+        CheckConstraint("status IN ('ACTIVE', 'COMPLETED')", name="ck_col_plans_status"),
     )
 
 
@@ -285,6 +315,9 @@ class CollectionPayment(Base):
     receipt_number: Mapped[str] = mapped_column(String(60), unique=True, nullable=False, index=True)
     collection_member_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("collection_members.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    collection_plan_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("collection_plans.id", ondelete="SET NULL"), nullable=True, index=True
     )
     payment_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
@@ -301,6 +334,7 @@ class CollectionPayment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     member: Mapped["CollectionMember"] = relationship("CollectionMember", back_populates="payments")
+    plan: Mapped[Optional["CollectionPlan"]] = relationship("CollectionPlan", back_populates="payments")
 
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_col_payments_amount"),

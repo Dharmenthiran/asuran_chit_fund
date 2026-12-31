@@ -17,10 +17,30 @@ interface CollectionMember {
   created_at: string;
 }
 
+interface CollectionPlan {
+  id: number;
+  collection_member_id: number;
+  member_code: string | null;
+  member_name: string | null;
+  member_phone: string | null;
+  total_cash_given: string;
+  collection_plan: 'DAILY' | 'WEEKLY' | 'MONTHLY';
+  installment_amount: string;
+  total_collected: string;
+  remaining_amount: string;
+  payment_count: number;
+  start_date: string;
+  notes: string | null;
+  status: 'ACTIVE' | 'COMPLETED';
+  created_at: string;
+}
+
 interface CollectionPayment {
   id: number;
   receipt_number: string;
   collection_member_id: number;
+  collection_plan_id?: number | null;
+  plan_label?: string | null;
   member_code: string | null;
   member_name: string | null;
   payment_date: string;
@@ -145,8 +165,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [plan, setPlan] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
-  const [targetAmount, setTargetAmount] = useState('');
 
   const load = () => {
     const q = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -166,8 +184,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
     setName('');
     setPhone('');
     setAddress('');
-    setPlan('DAILY');
-    setTargetAmount('');
     setModalOpen(true);
   };
 
@@ -178,8 +194,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
     setName(m.full_name);
     setPhone(m.phone);
     setAddress(m.address ?? '');
-    setPlan(m.collection_plan);
-    setTargetAmount(m.target_amount ?? '');
     setModalOpen(true);
   };
 
@@ -199,8 +213,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
             full_name: name,
             phone,
             address: address || null,
-            collection_plan: plan,
-            target_amount: targetAmount || null,
           }),
         });
         setMembers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
@@ -213,8 +225,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
             full_name: name,
             phone,
             address: address || null,
-            collection_plan: plan,
-            target_amount: targetAmount || null,
           }),
         });
         setMembers((prev) => [created, ...prev]);
@@ -277,8 +287,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
               <th>Code</th>
               <th>Name</th>
               <th>Phone</th>
-              <th>Plan</th>
-              <th className="num">Target Amount</th>
+              <th>Address</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -286,7 +295,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
           <tbody>
             {members.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                   No collection members yet. Click "+ Add Collection Member" to add one.
                 </td>
               </tr>
@@ -296,8 +305,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
                   <td>{m.member_code}</td>
                   <td>{m.full_name}</td>
                   <td>{m.phone}</td>
-                  <td><span className="badge badge-blue">{m.collection_plan}</span></td>
-                  <td className="num">{formatINR(m.target_amount)}</td>
+                  <td>{m.address ?? '—'}</td>
                   <td>
                     <span className={`badge ${m.status === 'ACTIVE' ? 'badge-green' : 'badge-red'}`}>
                       {m.status}
@@ -331,7 +339,7 @@ export function CollectionMembersPage({ token }: { token: string }) {
               <div className="form-grid">
                 <div>
                   <label>Member Code *</label>
-                  <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="COL001" disabled={Boolean(editing)} required />
+                  <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="CM001" disabled={Boolean(editing)} required />
                 </div>
                 <div>
                   <label>Full Name *</label>
@@ -354,18 +362,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
                   <label>Address</label>
                   <input value={address} onChange={(e) => setAddress(e.target.value)} />
                 </div>
-                <div>
-                  <label>Collection Plan</label>
-                  <select value={plan} onChange={(e) => setPlan(e.target.value as any)}>
-                    <option value="DAILY">DAILY</option>
-                    <option value="WEEKLY">WEEKLY</option>
-                    <option value="MONTHLY">MONTHLY</option>
-                  </select>
-                </div>
-                <div>
-                  <label>Target / Regular Amount (₹)</label>
-                  <input type="number" step="0.01" value={targetAmount} onChange={(e) => setTargetAmount(e.target.value)} />
-                </div>
               </div>
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
@@ -379,9 +375,342 @@ export function CollectionMembersPage({ token }: { token: string }) {
   );
 }
 
+export function CollectionPlansPage({ token }: { token: string }) {
+  const [plans, setPlans] = useState<CollectionPlan[]>([]);
+  const [members, setMembers] = useState<CollectionMember[]>([]);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  // Create plan modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberId, setMemberId] = useState('');
+  const [totalCash, setTotalCash] = useState('');
+  const [planType, setPlanType] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('MONTHLY');
+  const [installmentAmt, setInstallmentAmt] = useState('');
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Detail popup
+  const [detail, setDetail] = useState<{ plan: CollectionPlan; payments: CollectionPayment[] } | null>(null);
+
+  const load = () => {
+    apiFetch<CollectionPlan[]>('/admin/collections/plans', token)
+      .then(setPlans)
+      .catch((e) => setError(e.message));
+    apiFetch<CollectionMember[]>('/admin/collections/members?status=ACTIVE', token)
+      .then(setMembers)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    load();
+  }, [token]);
+
+  const filteredPlans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return plans;
+    return plans.filter((p) =>
+      `${p.member_code ?? ''} ${p.member_name ?? ''} ${p.member_phone ?? ''} ${p.collection_plan}`.toLowerCase().includes(q),
+    );
+  }, [plans, search]);
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return members;
+    return members.filter((m) =>
+      `${m.member_code} ${m.full_name} ${m.phone}`.toLowerCase().includes(q),
+    );
+  }, [members, memberSearch]);
+
+  const openAdd = () => {
+    setError('');
+    setMemberSearch('');
+    setMemberId('');
+    setTotalCash('');
+    setPlanType('MONTHLY');
+    setInstallmentAmt('');
+    setStartDate(new Date().toISOString().slice(0, 10));
+    setNotes('');
+    setModalOpen(true);
+  };
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setError('');
+    setMsg('');
+    setSaving(true);
+    try {
+      const created = await apiFetch<CollectionPlan>('/admin/collections/plans', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          collection_member_id: Number(memberId),
+          total_cash_given: totalCash,
+          collection_plan: planType,
+          installment_amount: installmentAmt,
+          start_date: startDate,
+          notes: notes || null,
+        }),
+      });
+      setPlans((prev) => [created, ...prev]);
+      setMsg(`Registered ${created.collection_plan} collection plan (${formatINR(created.total_cash_given)}) for ${created.member_name}.`);
+      setModalOpen(false);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openDetail = async (planId: number) => {
+    setError('');
+    try {
+      const res = await apiFetch<{ plan: CollectionPlan; payments: CollectionPayment[] }>(`/admin/collections/plans/${planId}`, token);
+      setDetail(res);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  const handleDelete = async (p: CollectionPlan) => {
+    if (!window.confirm(`Delete collection plan for ${p.member_name} (${formatINR(p.total_cash_given)})?`)) return;
+    setError('');
+    setMsg('');
+    try {
+      await apiFetch(`/admin/collections/plans/${p.id}`, token, { method: 'DELETE' });
+      setPlans((prev) => prev.filter((x) => x.id !== p.id));
+      setMsg('Collection plan deleted.');
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <div>
+      {!modalOpen && error && <div className="alert alert-error">{error}</div>}
+      {msg && <div className="alert alert-info">{msg}</div>}
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+          <div className="row-gap">
+            <h3 style={{ margin: 0 }}>Collection Plans ({filteredPlans.length})</h3>
+            <button className="btn btn-primary" onClick={openAdd}>+ Register Collection Plan</button>
+          </div>
+          <input
+            placeholder="Search member, code, plan..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ width: 240 }}
+          />
+        </div>
+
+        <table className="desktop-only-table">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Plan</th>
+              <th className="num">Total Cash Given</th>
+              <th className="num">Collected</th>
+              <th className="num">Remaining</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredPlans.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                  No collection plans registered yet. Click "+ Register Collection Plan" to add one.
+                </td>
+              </tr>
+            ) : (
+              filteredPlans.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <div>{p.member_code} — {p.member_name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.member_phone}</div>
+                  </td>
+                  <td>
+                    <span className="badge badge-blue">{p.collection_plan}</span>{' '}
+                    <span>{formatINR(p.installment_amount)}</span>
+                  </td>
+                  <td className="num">{formatINR(p.total_cash_given)}</td>
+                  <td className="num">{formatINR(p.total_collected)}</td>
+                  <td className="num"><strong>{formatINR(p.remaining_amount)}</strong></td>
+                  <td>
+                    <span className={`badge ${p.status === 'COMPLETED' ? 'badge-green' : 'badge-blue'}`}>
+                      {p.status}
+                    </span>
+                  </td>
+                  <td className="row-gap">
+                    <button className="btn" onClick={() => openDetail(p.id)}>Details ({p.payment_count})</button>
+                    {p.payment_count === 0 && (
+                      <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div className="mobile-only-cards">
+          {filteredPlans.length === 0 ? (
+            <p style={{ textAlign: 'center', color: 'var(--muted)' }}>No collection plans registered yet.</p>
+          ) : (
+            filteredPlans.map((p) => (
+              <div key={p.id} className="mobile-list-card">
+                <div className="mobile-list-top" style={{ cursor: 'pointer' }} onClick={() => openDetail(p.id)}>
+                  <span className="mobile-list-title">{p.member_code} — {p.member_name}</span>
+                  <span className="mobile-list-amount">Rem: {formatINR(p.remaining_amount)}</span>
+                </div>
+                <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
+                  <span>{p.collection_plan} · {formatINR(p.installment_amount)}</span>
+                  <span className={`badge ${p.status === 'COMPLETED' ? 'badge-green' : 'badge-blue'}`}>{p.status}</span>
+                </div>
+                <div className="mobile-list-meta" style={{ marginBottom: 8 }}>
+                  <span>Given: {formatINR(p.total_cash_given)}</span>
+                  <span>Collected: {formatINR(p.total_collected)}</span>
+                </div>
+                <div className="row-gap">
+                  <button className="btn" onClick={() => openDetail(p.id)}>View Details ({p.payment_count})</button>
+                  {p.payment_count === 0 && (
+                    <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 14 }}>
+              <h3 style={{ margin: 0 }}>Register Collection Plan</h3>
+              <button className="btn" type="button" onClick={() => setModalOpen(false)}>Close</button>
+            </div>
+            {error && <div className="alert alert-error">{error}</div>}
+            <form onSubmit={handleCreate}>
+              <div className="form-grid">
+                <div>
+                  <label>Search Member</label>
+                  <input placeholder="Filter name, code, phone..." value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} />
+                </div>
+                <div>
+                  <label>Collection Member *</label>
+                  <select value={memberId} onChange={(e) => setMemberId(e.target.value)} required>
+                    <option value="">Choose Member ({filteredMembers.length})...</option>
+                    {filteredMembers.map((m) => (
+                      <option key={m.id} value={m.id}>{m.member_code} — {m.full_name} ({m.phone})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Total Cash Given (₹) *</label>
+                  <input type="number" step="0.01" min="1" value={totalCash} onChange={(e) => setTotalCash(e.target.value)} placeholder="e.g. 10000" required />
+                </div>
+                <div>
+                  <label>Collection Plan *</label>
+                  <select value={planType} onChange={(e) => setPlanType(e.target.value as any)}>
+                    <option value="DAILY">DAILY</option>
+                    <option value="WEEKLY">WEEKLY</option>
+                    <option value="MONTHLY">MONTHLY</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Per-Period Amount (₹) *</label>
+                  <input type="number" step="0.01" min="1" value={installmentAmt} onChange={(e) => setInstallmentAmt(e.target.value)} placeholder="e.g. 1000" required />
+                </div>
+                <div>
+                  <label>Start Date *</label>
+                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label>Notes</label>
+                  <input value={notes} onChange={(e) => setNotes(e.target.value)} />
+                </div>
+              </div>
+              <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
+                <button className="btn btn-primary" type="submit" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Collection Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {detail && (
+        <div className="modal-backdrop" onClick={() => setDetail(null)}>
+          <div className="modal-card" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{detail.plan.member_code} — {detail.plan.member_name}</h3>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  {detail.plan.member_phone} · {detail.plan.collection_plan} ({formatINR(detail.plan.installment_amount)}) · Start: {detail.plan.start_date}
+                </div>
+              </div>
+              <button className="btn" type="button" onClick={() => setDetail(null)}>Close</button>
+            </div>
+
+            <div className="grid-cards" style={{ marginBottom: 14 }}>
+              <div className="card" style={{ marginBottom: 0 }}>
+                <div className="stat-label">Total Cash Given</div>
+                <div className="stat-value" style={{ fontSize: 18 }}>{formatINR(detail.plan.total_cash_given)}</div>
+              </div>
+              <div className="card" style={{ marginBottom: 0 }}>
+                <div className="stat-label">Total Collected</div>
+                <div className="stat-value" style={{ fontSize: 18 }}>{formatINR(detail.plan.total_collected)}</div>
+              </div>
+              <div className="card" style={{ marginBottom: 0 }}>
+                <div className="stat-label">Remaining to Pay</div>
+                <div className="stat-value" style={{ fontSize: 18 }}>{formatINR(detail.plan.remaining_amount)}</div>
+              </div>
+            </div>
+
+            <h4 style={{ margin: '0 0 8px' }}>Payments History ({detail.payments.length})</h4>
+            {detail.payments.length === 0 ? (
+              <p style={{ color: 'var(--muted)', marginBottom: 0 }}>No payments recorded for this plan yet.</p>
+            ) : (
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                {detail.payments.map((pay) => (
+                  <div key={pay.id} className="mobile-list-card">
+                    <div className="mobile-list-top">
+                      <span className="mobile-list-title">{pay.receipt_number}</span>
+                      <span className="mobile-list-amount">{formatINR(pay.amount)}</span>
+                    </div>
+                    <div className="mobile-list-meta">
+                      <span>{pay.payment_date} · {pay.payment_method}</span>
+                      <span>{pay.received_by ? `By: ${pay.received_by}` : ''}</span>
+                    </div>
+                    {pay.signature_data && (
+                      <img
+                        src={pay.signature_data}
+                        alt="Signature"
+                        style={{ marginTop: 6, height: 28, maxWidth: 100, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CollectionPaymentsPage({ token }: { token: string }) {
   const [payments, setPayments] = useState<CollectionPayment[]>([]);
   const [members, setMembers] = useState<CollectionMember[]>([]);
+  const [plans, setPlans] = useState<CollectionPlan[]>([]);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [lastRecorded, setLastRecorded] = useState<CollectionPayment | null>(null);
@@ -396,6 +725,7 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [selectedPlanId, setSelectedPlanId] = useState('');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | 'UPI' | 'OTHER'>('CASH');
@@ -410,6 +740,9 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
       .catch((e) => setError(e.message));
     apiFetch<CollectionMember[]>('/admin/collections/members?status=ACTIVE', token)
       .then(setMembers)
+      .catch(() => {});
+    apiFetch<CollectionPlan[]>('/admin/collections/plans', token)
+      .then(setPlans)
       .catch(() => {});
   };
 
@@ -450,10 +783,21 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
     setFilterAmount('');
   };
 
+  const memberPlans = useMemo(
+    () => plans.filter((pl) => String(pl.collection_member_id) === selectedMemberId && pl.status === 'ACTIVE'),
+    [plans, selectedMemberId],
+  );
+
+  const selectedPlanObj = useMemo(
+    () => memberPlans.find((pl) => String(pl.id) === selectedPlanId) ?? null,
+    [memberPlans, selectedPlanId],
+  );
+
   const openModal = () => {
     setError('');
     setMemberSearch('');
     setSelectedMemberId('');
+    setSelectedPlanId('');
     setPaymentDate(new Date().toISOString().slice(0, 10));
     setAmount('');
     setRefNo('');
@@ -465,8 +809,25 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
 
   const onSelectMember = (id: string) => {
     setSelectedMemberId(id);
-    const m = members.find((x) => String(x.id) === id);
-    if (m?.target_amount) setAmount(m.target_amount);
+    const activeForMember = plans.filter((pl) => String(pl.collection_member_id) === id && pl.status === 'ACTIVE');
+    if (activeForMember.length > 0) {
+      const first = activeForMember[0];
+      setSelectedPlanId(String(first.id));
+      const suggested = Math.min(Number(first.installment_amount), Number(first.remaining_amount));
+      setAmount(String(suggested > 0 ? suggested : first.installment_amount));
+    } else {
+      setSelectedPlanId('');
+      setAmount('');
+    }
+  };
+
+  const onSelectPlan = (planId: string) => {
+    setSelectedPlanId(planId);
+    const pl = memberPlans.find((x) => String(x.id) === planId);
+    if (pl) {
+      const suggested = Math.min(Number(pl.installment_amount), Number(pl.remaining_amount));
+      setAmount(String(suggested > 0 ? suggested : pl.installment_amount));
+    }
   };
 
   const handleRecord = async (e: FormEvent) => {
@@ -479,6 +840,7 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
         method: 'POST',
         body: JSON.stringify({
           collection_member_id: Number(selectedMemberId),
+          collection_plan_id: selectedPlanId ? Number(selectedPlanId) : null,
           payment_date: paymentDate,
           amount,
           payment_method: method,
@@ -491,6 +853,9 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
       setPayments((prev) => [created, ...prev]);
       setLastRecorded(created);
       setModalOpen(false);
+      if (created.collection_plan_id) {
+        apiFetch<CollectionPlan[]>('/admin/collections/plans', token).then(setPlans).catch(() => {});
+      }
       const shareMsg = await sendPaymentReceiptWhatsApp(toReceiptPayload(created));
       setMsg(`Collection payment recorded (${created.receipt_number}). ${shareMsg}`);
     } catch (err: any) {
@@ -783,6 +1148,30 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
                     ))}
                   </select>
                 </div>
+                {selectedMemberId && (
+                  <div>
+                    <label>Collection Plan ({memberPlans.length} active)</label>
+                    <select value={selectedPlanId} onChange={(e) => onSelectPlan(e.target.value)}>
+                      <option value="">{memberPlans.length === 0 ? 'No active plan (General collection)' : 'Select Plan...'}</option>
+                      {memberPlans.map((pl) => (
+                        <option key={pl.id} value={pl.id}>
+                          {pl.collection_plan} · {formatINR(pl.installment_amount)} (Rem: {formatINR(pl.remaining_amount)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {selectedPlanObj && (
+                  <div style={{ gridColumn: '1 / -1', fontSize: 12, padding: '8px 10px', background: '#f8fafc', borderRadius: 6, border: '1px solid #cbd5e1' }}>
+                    <strong>Plan:</strong> {selectedPlanObj.collection_plan} ({formatINR(selectedPlanObj.installment_amount)}) ·{' '}
+                    <strong>Given:</strong> {formatINR(selectedPlanObj.total_cash_given)} ·{' '}
+                    <strong>Collected:</strong> {formatINR(selectedPlanObj.total_collected)} ·{' '}
+                    <strong>Remaining:</strong> {formatINR(selectedPlanObj.remaining_amount)}
+                    {amount && !Number.isNaN(Number(amount)) && (
+                      <span> · <strong>After this payment:</strong> {formatINR(Math.max(Number(selectedPlanObj.remaining_amount) - Number(amount), 0))}</span>
+                    )}
+                  </div>
+                )}
                 <div>
                   <label>Amount Received (₹) *</label>
                   <input type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
