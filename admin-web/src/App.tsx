@@ -1,11 +1,12 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, Users, X } from 'lucide-react';
+import { BarChart3, CreditCard, Download, Eye, EyeOff, Landmark, LayoutDashboard, LogOut, Menu, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
 import { apiFetch, clearApiCache, isTokenExpiredOrInvalid } from './api';
 import { DashboardPage } from './pages/DashboardPage';
 import { FundsPage } from './pages/FundsPage';
 import { MembersPage } from './pages/MembersPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ReportsAndSettingsPage } from './pages/ReportsAndSettingsPage';
+import { UsersPage } from './pages/UsersPage';
 import {
   CollectionDashboardPage,
   CollectionMembersPage,
@@ -25,8 +26,17 @@ type Page =
   | 'collection_members'
   | 'collection_plans'
   | 'collection_payments'
+  | 'users'
   | 'member_dashboard'
   | 'member_payments';
+
+function resolveInitialAdminPage(u: UserSummary): Page {
+  if (u.role === 'MEMBER') return 'member_dashboard';
+  if (!u.allowed_pages || u.allowed_pages.length === 0 || u.allowed_pages.includes('dashboard')) {
+    return 'dashboard';
+  }
+  return u.allowed_pages[0] as Page;
+}
 
 export default function App() {
   const [token, setToken] = useState<string | null>(() => {
@@ -85,7 +95,7 @@ export default function App() {
       .then((verified) => {
         if (cancelled) return;
         setUser(verified);
-        setPage(verified.role === 'MEMBER' ? 'member_dashboard' : 'dashboard');
+        setPage(resolveInitialAdminPage(verified));
       })
       .catch(() => {
         if (cancelled) return;
@@ -117,7 +127,7 @@ export default function App() {
       setUser(res.user);
       setVerifyingSession(false);
       setPassword('');
-      setPage(res.user.role === 'MEMBER' ? 'member_dashboard' : 'dashboard');
+      setPage(resolveInitialAdminPage(res.user));
     } catch (err: any) {
       setLoginErr(err.message);
     }
@@ -270,6 +280,15 @@ export default function App() {
     );
   }
 
+  const canAccess = (p: Page): boolean => {
+    if (!user.allowed_pages) return true;
+    return user.allowed_pages.includes(p);
+  };
+
+  const activePage: Page = canAccess(page) ? page : resolveInitialAdminPage(user);
+  const showChitSection = ['dashboard', 'funds', 'members', 'payments', 'reports'].some((p) => canAccess(p as Page));
+  const showCollectionSection = ['collection_dashboard', 'collection_members', 'collection_plans', 'collection_payments'].some((p) => canAccess(p as Page));
+
   return (
     <div className="layout">
       <div className="mobile-header">
@@ -286,48 +305,86 @@ export default function App() {
           <img src="/logo.png" alt="Logo" className="brand-logo" />
           <span>Asuran Chit Fund</span>
         </div>
-        <div className="nav-section">Chit</div>
-        <button className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
-          <LayoutDashboard size={17} /> Dashboard
-        </button>
-        <button className={`nav-btn ${page === 'funds' ? 'active' : ''}`} onClick={() => go('funds')}>
-          <Landmark size={17} /> Chit Funds
-        </button>
-        <button className={`nav-btn ${page === 'members' ? 'active' : ''}`} onClick={() => go('members')}>
-          <Users size={17} /> Members
-        </button>
-        <button className={`nav-btn ${page === 'payments' ? 'active' : ''}`} onClick={() => go('payments')}>
-          <CreditCard size={17} /> Payments
-        </button>
-        <button className={`nav-btn ${page === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
-          <BarChart3 size={17} /> Reports & Backups
-        </button>
+        {showChitSection && (
+          <>
+            <div className="nav-section">Chit</div>
+            {canAccess('dashboard') && (
+              <button className={`nav-btn ${activePage === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
+                <LayoutDashboard size={17} /> Dashboard
+              </button>
+            )}
+            {canAccess('funds') && (
+              <button className={`nav-btn ${activePage === 'funds' ? 'active' : ''}`} onClick={() => go('funds')}>
+                <Landmark size={17} /> Chit Funds
+              </button>
+            )}
+            {canAccess('members') && (
+              <button className={`nav-btn ${activePage === 'members' ? 'active' : ''}`} onClick={() => go('members')}>
+                <Users size={17} /> Members
+              </button>
+            )}
+            {canAccess('payments') && (
+              <button className={`nav-btn ${activePage === 'payments' ? 'active' : ''}`} onClick={() => go('payments')}>
+                <CreditCard size={17} /> Payments
+              </button>
+            )}
+            {canAccess('reports') && (
+              <button className={`nav-btn ${activePage === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
+                <BarChart3 size={17} /> Reports & Backups
+              </button>
+            )}
+          </>
+        )}
 
-        <div className="nav-section">Collection</div>
-        <button
-          className={`nav-btn ${page === 'collection_dashboard' ? 'active' : ''}`}
-          onClick={() => go('collection_dashboard')}
-        >
-          <LayoutDashboard size={17} /> Dashboard
-        </button>
-        <button
-          className={`nav-btn ${page === 'collection_members' ? 'active' : ''}`}
-          onClick={() => go('collection_members')}
-        >
-          <Users size={17} /> Members
-        </button>
-        <button
-          className={`nav-btn ${page === 'collection_plans' ? 'active' : ''}`}
-          onClick={() => go('collection_plans')}
-        >
-          <Landmark size={17} /> Collection Plans
-        </button>
-        <button
-          className={`nav-btn ${page === 'collection_payments' ? 'active' : ''}`}
-          onClick={() => go('collection_payments')}
-        >
-          <CreditCard size={17} /> Payments
-        </button>
+        {showCollectionSection && (
+          <>
+            <div className="nav-section">Collection</div>
+            {canAccess('collection_dashboard') && (
+              <button
+                className={`nav-btn ${activePage === 'collection_dashboard' ? 'active' : ''}`}
+                onClick={() => go('collection_dashboard')}
+              >
+                <LayoutDashboard size={17} /> Dashboard
+              </button>
+            )}
+            {canAccess('collection_members') && (
+              <button
+                className={`nav-btn ${activePage === 'collection_members' ? 'active' : ''}`}
+                onClick={() => go('collection_members')}
+              >
+                <Users size={17} /> Members
+              </button>
+            )}
+            {canAccess('collection_plans') && (
+              <button
+                className={`nav-btn ${activePage === 'collection_plans' ? 'active' : ''}`}
+                onClick={() => go('collection_plans')}
+              >
+                <Landmark size={17} /> Collection Plans
+              </button>
+            )}
+            {canAccess('collection_payments') && (
+              <button
+                className={`nav-btn ${activePage === 'collection_payments' ? 'active' : ''}`}
+                onClick={() => go('collection_payments')}
+              >
+                <CreditCard size={17} /> Payments
+              </button>
+            )}
+          </>
+        )}
+
+        {canAccess('users') && (
+          <>
+            <div className="nav-section">Admin</div>
+            <button
+              className={`nav-btn ${activePage === 'users' ? 'active' : ''}`}
+              onClick={() => go('users')}
+            >
+              <ShieldCheck size={17} /> Users & Permissions
+            </button>
+          </>
+        )}
 
         <div style={{ flex: 1 }} />
         <a
@@ -340,21 +397,22 @@ export default function App() {
           <Download size={17} /> Download App (.apk)
         </a>
         <button className="nav-btn" onClick={handleLogout}>
-          <LogOut size={17} /> Logout ({user.username})
+          <LogOut size={17} /> Logout ({user.full_name || user.username})
         </button>
       </aside>
       <main className="main">
         <div className="topbar">
           <h1>
-            {page === 'dashboard' && 'Chit — Admin Dashboard'}
-            {page === 'funds' && 'Chit Funds & Schedules'}
-            {page === 'members' && 'Members & Login Accounts'}
-            {page === 'payments' && 'Payments & Ledger Imports'}
-            {page === 'reports' && 'Reports, Audit Logs & Backups'}
-            {page === 'collection_dashboard' && 'Collection — Dashboard'}
-            {page === 'collection_members' && 'Collection — Members'}
-            {page === 'collection_plans' && 'Collection — Plans & Cash Given'}
-            {page === 'collection_payments' && 'Collection — Payments'}
+            {activePage === 'dashboard' && 'Chit — Admin Dashboard'}
+            {activePage === 'funds' && 'Chit Funds & Schedules'}
+            {activePage === 'members' && 'Members & Login Accounts'}
+            {activePage === 'payments' && 'Payments & Ledger Imports'}
+            {activePage === 'reports' && 'Reports, Audit Logs & Backups'}
+            {activePage === 'collection_dashboard' && 'Collection — Dashboard'}
+            {activePage === 'collection_members' && 'Collection — Members'}
+            {activePage === 'collection_plans' && 'Collection — Plans & Cash Given'}
+            {activePage === 'collection_payments' && 'Collection — Payments'}
+            {activePage === 'users' && 'Users & Page Permissions'}
           </h1>
           <button
             className="btn"
@@ -367,15 +425,16 @@ export default function App() {
             <RefreshCw size={15} /> Refresh
           </button>
         </div>
-        {page === 'dashboard' && <DashboardPage token={token} />}
-        {page === 'funds' && <FundsPage token={token} />}
-        {page === 'members' && <MembersPage token={token} />}
-        {page === 'payments' && <PaymentsPage token={token} />}
-        {page === 'reports' && <ReportsAndSettingsPage token={token} />}
-        {page === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
-        {page === 'collection_members' && <CollectionMembersPage token={token} />}
-        {page === 'collection_plans' && <CollectionPlansPage token={token} />}
-        {page === 'collection_payments' && <CollectionPaymentsPage token={token} />}
+        {activePage === 'dashboard' && <DashboardPage token={token} />}
+        {activePage === 'funds' && <FundsPage token={token} />}
+        {activePage === 'members' && <MembersPage token={token} />}
+        {activePage === 'payments' && <PaymentsPage token={token} currentUser={user} />}
+        {activePage === 'reports' && <ReportsAndSettingsPage token={token} />}
+        {activePage === 'collection_dashboard' && <CollectionDashboardPage token={token} />}
+        {activePage === 'collection_members' && <CollectionMembersPage token={token} />}
+        {activePage === 'collection_plans' && <CollectionPlansPage token={token} />}
+        {activePage === 'collection_payments' && <CollectionPaymentsPage token={token} currentUser={user} />}
+        {activePage === 'users' && <UsersPage token={token} currentUser={user} />}
       </main>
     </div>
   );

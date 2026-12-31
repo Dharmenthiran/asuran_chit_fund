@@ -4,7 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
 import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
-import { ChitFund, Installment, Member, Payment } from '../types';
+import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
   month_number: number;
@@ -38,7 +38,9 @@ interface MemberFundScheduleResponse {
   installments: MemberScheduleRow[];
 }
 
-export function PaymentsPage({ token }: { token: string }) {
+export function PaymentsPage({ token, currentUser }: { token: string; currentUser?: UserSummary }) {
+  const isStaffUser = Boolean(currentUser?.allowed_pages && currentUser.allowed_pages.length > 0);
+  const [staffUsers, setStaffUsers] = useState<UserSummary[]>([]);
   const [tab, setTab] = useState<'list' | 'photo'>('list');
   const [payments, setPayments] = useState<Payment[]>([]);
   const [funds, setFunds] = useState<ChitFund[]>([]);
@@ -82,6 +84,9 @@ export function PaymentsPage({ token }: { token: string }) {
     apiFetch<Payment[]>('/admin/payments?status=CONFIRMED', token).then(setPayments).catch((e) => setError(e.message));
     apiFetch<ChitFund[]>('/admin/funds', token).then(setFunds).catch(() => {});
     apiFetch<Member[]>('/admin/members?status=ACTIVE', token).then(setMembers).catch(() => {});
+    if (!isStaffUser) {
+      apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -223,7 +228,7 @@ export function PaymentsPage({ token }: { token: string }) {
     setAmount('');
     setRefNo('');
     setNotes('');
-    setReceivedBy('');
+    setReceivedBy(isStaffUser ? (currentUser?.full_name || currentUser?.username || '') : '');
     setSignatureData(null);
     setPaymentDate(new Date().toISOString().slice(0, 10));
     setModalOpen(true);
@@ -289,6 +294,14 @@ export function PaymentsPage({ token }: { token: string }) {
     if (saving) return;
     setError('');
     setMsg('');
+    const cleanReceiver = receivedBy.trim();
+    if (!cleanReceiver) {
+      setError('Receiver Name is mandatory.');
+      return;
+    }
+    const matchedStaff = !isStaffUser
+      ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanReceiver.toLowerCase())
+      : currentUser;
     if (!window.confirm(`Confirm recording ${formatINR(amount)} (${method}) on ${paymentDate}?`)) return;
     setSaving(true);
     try {
@@ -303,7 +316,8 @@ export function PaymentsPage({ token }: { token: string }) {
           payment_method: method,
           reference_number: refNo || null,
           notes: notes || null,
-          received_by: receivedBy.trim() || null,
+          received_by_user_id: matchedStaff?.id ?? null,
+          received_by: cleanReceiver,
           signature_data: signatureData,
         }),
       });
@@ -886,8 +900,22 @@ export function PaymentsPage({ token }: { token: string }) {
                   <input value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
                 <div>
-                  <label>Received By</label>
-                  <input placeholder="Receiver name" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+                  <label>Received By (Name) *</label>
+                  <input
+                    list="chit-staff-receivers"
+                    placeholder="Enter receiver name (mandatory)"
+                    value={receivedBy}
+                    onChange={(e) => setReceivedBy(e.target.value)}
+                    readOnly={isStaffUser}
+                    required
+                  />
+                  {!isStaffUser && (
+                    <datalist id="chit-staff-receivers">
+                      {staffUsers.filter((u) => u.is_active).map((u) => (
+                        <option key={u.id} value={u.full_name || u.username} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
               </div>
 

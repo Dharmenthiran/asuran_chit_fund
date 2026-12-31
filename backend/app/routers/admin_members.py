@@ -17,6 +17,7 @@ from app.schemas import (
     MemberUpdate,
     PaymentOut,
     ResetPasswordRequest,
+    UpdateUserRequest,
     UserSummary,
 )
 from app.security import hash_password
@@ -467,13 +468,33 @@ def delete_member(
     return {"message": f"Member '{member.full_name}' deleted."}
 
 
+def _user_to_out(u: User, *, include_password: bool = False) -> UserSummary:
+    pwd = None
+    if include_password and not u.password_hash.startswith("pbkdf2_sha256$"):
+        pwd = u.password_hash
+    return UserSummary(
+        id=u.id,
+        username=u.username,
+        full_name=u.full_name,
+        role=u.role,
+        allowed_pages=u.allowed_pages,
+        member_id=u.member_id,
+        is_active=u.is_active,
+        password=pwd,
+    )
+
+
 @router.get("/users", response_model=list[UserSummary])
 def list_users(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
+    role: Optional[str] = Query(default=None),
 ):
-    users = db.scalars(select(User).order_by(User.id)).all()
-    return [UserSummary.model_validate(u) for u in users]
+    stmt = select(User).order_by(User.id)
+    if role:
+        stmt = stmt.where(User.role == role.upper())
+    users = db.scalars(stmt).all()
+    return [_user_to_out(u, include_password=True) for u in users]
 
 
 @router.post("/users", response_model=UserSummary, status_code=status.HTTP_201_CREATED)
@@ -486,7 +507,7 @@ def create_user_account(
     if db.scalar(select(User).where(User.username == normalized)):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Username '{normalized}' is already taken.",
+            detail=f"Username '{normalized}' already exists. Please use a different username.",
         )
 
     if body.role == "MEMBER":
@@ -510,10 +531,15 @@ def create_user_account(
                 detail="ADMIN accounts must not be linked to a member_id.",
             )
 
+    clean_name = body.full_name.strip() if body.full_name else None
+    clean_pages = list(dict.fromkeys(body.allowed_pages)) if body.allowed_pages is not None else None
+
     user = User(
         username=normalized,
+        full_name=clean_name,
         password_hash=hash_password(body.password),
         role=body.role,
+        allowed_pages=clean_pages,
         member_id=body.member_id,
         is_active=True,
     )
@@ -525,11 +551,82 @@ def create_user_account(
         action="USER_CREATED",
         entity_type="User",
         entity_id=user.id,
-        after_data={"username": user.username, "role": user.role, "member_id": user.member_id},
+        after_data={"username": user.username, "full_name": user.full_name, "role": user.role, "allowed_pages": user.allowed_pages},
     )
     db.commit()
     db.refresh(user)
-    return UserSummary.model_validate(user)
+    return _user_to_out(user, include_password=True)
+
+
+@router.put("/users/{user_id}", response_model=UserSummary)
+def update_user_account(
+    user_id: int,
+    body: UpdateUserRequest,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    if body.username is not None:
+        normalized = body.username.strip().lower()
+        existing = db.scalar(select(User).where(User.username == normalized, User.id != user_id))
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Username '{normalized}' already exists. Please use a different username.",
+            )
+        user.username = normalized
+
+    if body.full_name is not None:
+        user.full_name = body.full_name.strip() or None
+    if body.password is not None and body.password.strip():
+        user.password_hash = hash_password(body.password)
+    if body.allowed_pages is not None:
+        user.allowed_pages = list(dict.fromkeys(body.allowed_pages))
+    if body.is_active is not None:
+        if user.id == admin.id and not body.is_active:
+            raise HTTPException(status_code=400, detail="Cannot deactivate your own admin account.")
+        user.is_active = body.is_active
+
+    record_audit(
+        db,
+        actor_user_id=admin.id,
+        action="USER_UPDATED",
+        entity_type="User",
+        entity_id=user.id,
+        after_data={"username": user.username, "full_name": user.full_name, "allowed_pages": user.allowed_pages, "is_active": user.is_active},
+    )
+    db.commit()
+    db.refresh(user)
+    return _user_to_out(user, include_password=True)
+
+
+@router.delete("/users/{user_id}")
+def delete_user_account(
+    user_id: int,
+    admin: Annotated[User, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own admin account.")
+    if user.allowed_pages is None and user.role == "ADMIN":
+        raise HTTPException(status_code=400, detail="Cannot delete primary super-admin account.")
+
+    pay_refs = db.scalar(select(func.count(Payment.id)).where(Payment.created_by == user_id)) or 0
+    if pay_refs > 0:
+        raise HTTPException(
+            status_code=409,
+            detail="User has recorded payments. Deactivate the user instead of deleting.",
+        )
+
+    db.delete(user)
+    db.commit()
+    return {"message": f"User '{user.username}' deleted."}
 
 
 @router.post("/users/{user_id}/reset-password")

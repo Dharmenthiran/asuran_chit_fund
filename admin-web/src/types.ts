@@ -1,9 +1,12 @@
 export interface UserSummary {
   id: number;
   username: string;
+  full_name?: string | null;
   role: 'ADMIN' | 'MEMBER';
+  allowed_pages?: string[] | null;
   member_id: number | null;
   is_active: boolean;
+  password?: string | null;
 }
 
 export interface ChitFund {
@@ -63,6 +66,7 @@ export interface Payment {
   status: 'CONFIRMED' | 'REVERSED';
   reversal_reason: string | null;
   notes: string | null;
+  received_by_user_id?: number | null;
   received_by?: string | null;
   signature_data?: string | null;
   created_at: string;

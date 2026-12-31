@@ -53,6 +53,7 @@ class CollectionPaymentCreate(BaseModel):
     payment_method: Literal["CASH", "BANK_TRANSFER", "UPI", "OTHER"]
     reference_number: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = None
+    received_by_user_id: Optional[int] = None
     received_by: Optional[str] = Field(default=None, max_length=120)
     signature_data: Optional[str] = Field(default=None, max_length=150000)
 
@@ -93,6 +94,7 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "payment_method": p.payment_method,
         "reference_number": p.reference_number,
         "notes": p.notes,
+        "received_by_user_id": p.received_by_user_id,
         "received_by": p.received_by,
         "signature_data": p.signature_data,
         "status": p.status,
@@ -470,6 +472,18 @@ def record_collection_payment(
         if plan is None or plan.collection_member_id != m.id:
             raise HTTPException(status_code=400, detail="Collection plan does not belong to selected member.")
 
+    receiver_user_id: Optional[int] = None
+    receiver_name: Optional[str] = body.received_by.strip() if body.received_by else None
+    if admin.allowed_pages is not None:
+        receiver_user_id = admin.id
+        receiver_name = (admin.full_name or admin.username).strip()
+    elif body.received_by_user_id is not None:
+        rec_user = db.get(User, body.received_by_user_id)
+        if rec_user is not None:
+            receiver_user_id = rec_user.id
+            if not receiver_name:
+                receiver_name = (rec_user.full_name or rec_user.username).strip()
+
     rcpt = f"COL-{body.payment_date.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
     p = CollectionPayment(
         receipt_number=rcpt,
@@ -480,7 +494,8 @@ def record_collection_payment(
         payment_method=body.payment_method,
         reference_number=body.reference_number.strip() if body.reference_number else None,
         notes=body.notes.strip() if body.notes else None,
-        received_by=body.received_by.strip() if body.received_by else None,
+        received_by_user_id=receiver_user_id,
+        received_by=receiver_name,
         signature_data=body.signature_data if body.signature_data else None,
         status="CONFIRMED",
         created_by=admin.id,

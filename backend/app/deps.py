@@ -97,8 +97,10 @@ def get_current_user(
         snapshot = User(
             id=user.id,
             username=user.username,
+            full_name=user.full_name,
             password_hash="",
             role=user.role,
+            allowed_pages=user.allowed_pages,
             member_id=user.member_id,
             is_active=user.is_active,
         )

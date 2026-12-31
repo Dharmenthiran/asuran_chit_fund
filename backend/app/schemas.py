@@ -18,9 +18,12 @@ class UserSummary(BaseModel):
 
     id: int
     username: str
+    full_name: Optional[str] = None
     role: Literal["ADMIN", "MEMBER"]
+    allowed_pages: Optional[list[str]] = None
     member_id: Optional[int] = None
     is_active: bool
+    password: Optional[str] = None
 
 
 class LoginResponse(BaseModel):
@@ -36,9 +39,19 @@ class ChangePasswordRequest(BaseModel):
 
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=3, max_length=80)
+    full_name: Optional[str] = Field(default=None, max_length=160)
     password: str = Field(min_length=5, max_length=128)
-    role: Literal["ADMIN", "MEMBER"]
+    role: Literal["ADMIN", "MEMBER"] = "ADMIN"
+    allowed_pages: Optional[list[str]] = None
     member_id: Optional[int] = None
+
+
+class UpdateUserRequest(BaseModel):
+    username: Optional[str] = Field(default=None, min_length=3, max_length=80)
+    full_name: Optional[str] = Field(default=None, max_length=160)
+    password: Optional[str] = Field(default=None, min_length=5, max_length=128)
+    allowed_pages: Optional[list[str]] = None
+    is_active: Optional[bool] = None
 
 
 class ResetPasswordRequest(BaseModel):
@@ -177,6 +190,7 @@ class PaymentCreate(BaseModel):
     payment_method: PaymentMethod
     reference_number: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = None
+    received_by_user_id: Optional[int] = None
     received_by: Optional[str] = Field(default=None, max_length=120)
     signature_data: Optional[str] = Field(default=None, max_length=150000)
     idempotency_key: Optional[str] = Field(default=None, max_length=120)
@@ -207,6 +221,7 @@ class PaymentOut(BaseModel):
     reversed_at: Optional[datetime]
     import_batch_id: Optional[int]
     notes: Optional[str]
+    received_by_user_id: Optional[int] = None
     received_by: Optional[str] = None
     signature_data: Optional[str] = None
     created_by: int

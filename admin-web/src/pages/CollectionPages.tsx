@@ -4,6 +4,7 @@ import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
 import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { UserSummary } from '../types';
 
 interface CollectionMember {
   id: number;
@@ -707,7 +708,9 @@ export function CollectionPlansPage({ token }: { token: string }) {
   );
 }
 
-export function CollectionPaymentsPage({ token }: { token: string }) {
+export function CollectionPaymentsPage({ token, currentUser }: { token: string; currentUser?: UserSummary }) {
+  const isStaffUser = Boolean(currentUser?.allowed_pages && currentUser.allowed_pages.length > 0);
+  const [staffUsers, setStaffUsers] = useState<UserSummary[]>([]);
   const [payments, setPayments] = useState<CollectionPayment[]>([]);
   const [members, setMembers] = useState<CollectionMember[]>([]);
   const [plans, setPlans] = useState<CollectionPlan[]>([]);
@@ -744,6 +747,9 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
     apiFetch<CollectionPlan[]>('/admin/collections/plans', token)
       .then(setPlans)
       .catch(() => {});
+    if (!isStaffUser) {
+      apiFetch<UserSummary[]>('/admin/users?role=ADMIN', token).then(setStaffUsers).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -802,7 +808,7 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
     setAmount('');
     setRefNo('');
     setNotes('');
-    setReceivedBy('');
+    setReceivedBy(isStaffUser ? (currentUser?.full_name || currentUser?.username || '') : '');
     setSignatureData(null);
     setModalOpen(true);
   };
@@ -834,6 +840,14 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
     e.preventDefault();
     setError('');
     setMsg('');
+    const cleanReceiver = receivedBy.trim();
+    if (!cleanReceiver) {
+      setError('Receiver Name is mandatory.');
+      return;
+    }
+    const matchedStaff = !isStaffUser
+      ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanReceiver.toLowerCase())
+      : currentUser;
     if (!window.confirm(`Confirm recording ${formatINR(amount)} (${method}) on ${paymentDate}?`)) return;
     try {
       const created = await apiFetch<CollectionPayment>('/admin/collections/payments', token, {
@@ -846,7 +860,8 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
           payment_method: method,
           reference_number: refNo || null,
           notes: notes || null,
-          received_by: receivedBy.trim() || null,
+          received_by_user_id: matchedStaff?.id ?? null,
+          received_by: cleanReceiver,
           signature_data: signatureData,
         }),
       });
@@ -1198,8 +1213,22 @@ export function CollectionPaymentsPage({ token }: { token: string }) {
                   <input value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
                 <div>
-                  <label>Received By</label>
-                  <input placeholder="Receiver name" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+                  <label>Received By (Name) *</label>
+                  <input
+                    list="col-staff-receivers"
+                    placeholder="Enter receiver name (mandatory)"
+                    value={receivedBy}
+                    onChange={(e) => setReceivedBy(e.target.value)}
+                    readOnly={isStaffUser}
+                    required
+                  />
+                  {!isStaffUser && (
+                    <datalist id="col-staff-receivers">
+                      {staffUsers.filter((u) => u.is_active).map((u) => (
+                        <option key={u.id} value={u.full_name || u.username} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
               </div>
               <div style={{ marginBottom: 14 }}>

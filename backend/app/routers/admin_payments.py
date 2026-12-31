@@ -39,6 +39,7 @@ def _payment_to_out(p: Payment) -> PaymentOut:
         reversed_at=p.reversed_at,
         import_batch_id=p.import_batch_id,
         notes=p.notes,
+        received_by_user_id=p.received_by_user_id,
         received_by=p.received_by,
         signature_data=p.signature_data,
         created_by=p.created_by,
@@ -227,6 +228,18 @@ def record_payment(
             detail=f"Duplicate payment detected (existing receipt {duplicate.receipt_number}).",
         )
 
+    receiver_user_id: Optional[int] = None
+    receiver_name: Optional[str] = body.received_by.strip() if body.received_by else None
+    if admin.allowed_pages is not None:
+        receiver_user_id = admin.id
+        receiver_name = (admin.full_name or admin.username).strip()
+    elif body.received_by_user_id is not None:
+        rec_user = db.get(User, body.received_by_user_id)
+        if rec_user is not None:
+            receiver_user_id = rec_user.id
+            if not receiver_name:
+                receiver_name = (rec_user.full_name or rec_user.username).strip()
+
     payment = Payment(
         receipt_number=generate_receipt_number(body.payment_date),
         idempotency_key=body.idempotency_key,
@@ -239,7 +252,8 @@ def record_payment(
         reference_number=body.reference_number.strip() if body.reference_number else None,
         status="CONFIRMED",
         notes=body.notes.strip() if body.notes else None,
-        received_by=body.received_by.strip() if body.received_by else None,
+        received_by_user_id=receiver_user_id,
+        received_by=receiver_name,
         signature_data=body.signature_data if body.signature_data else None,
         created_by=admin.id,
     )
@@ -282,6 +296,7 @@ def record_payment(
         reversed_at=payment.reversed_at,
         import_batch_id=payment.import_batch_id,
         notes=payment.notes,
+        received_by_user_id=payment.received_by_user_id,
         received_by=payment.received_by,
         signature_data=payment.signature_data,
         created_by=payment.created_by,

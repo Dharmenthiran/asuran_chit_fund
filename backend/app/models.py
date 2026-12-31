@@ -56,8 +56,10 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    full_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)  # ADMIN or MEMBER
+    allowed_pages: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
     member_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("members.id", ondelete="SET NULL"), unique=True, nullable=True
     )
@@ -224,6 +226,9 @@ class Payment(Base):
         Integer, ForeignKey("import_batches.id", ondelete="SET NULL"), nullable=True
     )
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    received_by_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     received_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     signature_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
@@ -324,6 +329,9 @@ class CollectionPayment(Base):
     payment_method: Mapped[str] = mapped_column(String(30), nullable=False)
     reference_number: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    received_by_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     received_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     signature_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="CONFIRMED")
