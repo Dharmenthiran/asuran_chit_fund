@@ -451,18 +451,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
         </table>
       </div>
 
-      {previewPhoto && (
-        <div className="modal-backdrop" onClick={() => setPreviewPhoto(null)}>
-          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row-between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>Reference Photo — {previewPhoto.title}</h3>
-              <button className="btn" type="button" onClick={() => setPreviewPhoto(null)}>Close</button>
-            </div>
-            <img src={previewPhoto.src} alt="Reference" style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8, background: '#f8fafc' }} />
-          </div>
-        </div>
-      )}
-
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
@@ -725,18 +713,6 @@ export function CollectionPlansPage({ token }: { token: string }) {
           )}
         </div>
       </div>
-
-      {previewPhoto && (
-        <div className="modal-backdrop" onClick={() => setPreviewPhoto(null)}>
-          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row-between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>Reference Photo — {previewPhoto.title}</h3>
-              <button className="btn" type="button" onClick={() => setPreviewPhoto(null)}>Close</button>
-            </div>
-            <img src={previewPhoto.src} alt="Reference" style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8, background: '#f8fafc' }} />
-          </div>
-        </div>
-      )}
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
