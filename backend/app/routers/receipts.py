@@ -135,12 +135,12 @@ def _render_receipt_pdf_bytes(
         except Exception:
             pass
 
-    draw.text((196, 76), "ASURAN CHITS PRIVATE LIMITED", fill="#ffffff", font=font_title)
-    draw.text((196, 118), "OFFICIAL PAYMENT RECEIPT", fill="#cbd5e1", font=font_sub)
+    draw.text((196, 64), "ASURAN CHITS PRIVATE LIMITED", fill="#ffffff", font=font_title)
+    draw.text((196, 114), "OFFICIAL PAYMENT RECEIPT", fill="#cbd5e1", font=font_sub)
 
-    # Status pill
-    draw.rounded_rectangle([w - 196, 62, w - 52, 100], radius=16, fill="#16a34a")
-    draw.text((w - 124, 81), "CONFIRMED", fill="#ffffff", font=font_badge, anchor="mm")
+    # Status pill positioned cleanly below "LIMITED"
+    draw.rounded_rectangle([w - 196, 108, w - 52, 146], radius=16, fill="#16a34a")
+    draw.text((w - 124, 127), "CONFIRMED", fill="#ffffff", font=font_badge, anchor="mm")
 
     # Meta bar (Receipt No & Date)
     draw.rectangle([52, 202, w - 52, 268], fill="#f1f5f9", outline="#cbd5e1", width=2)
