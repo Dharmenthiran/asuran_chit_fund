@@ -46,6 +46,28 @@ if (typeof window !== 'undefined') {
   void getLogoDataUrl();
 }
 
+export function formatISTDate(dateStr: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : dateStr;
+}
+
+export function formatISTTime(isoStr?: string): string {
+  if (!isoStr) return '';
+  try {
+    return (
+      new Date(isoStr).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }) + ' IST'
+    );
+  } catch {
+    return '';
+  }
+}
+
 export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | null = _cachedLogoDataUrl): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a5', compress: true });
   const pageW = doc.internal.pageSize.getWidth();
@@ -75,13 +97,12 @@ export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | n
   doc.line(32, y, pageW - 32, y);
   y += 20;
 
-  const timeStr = data.created_at
-    ? new Date(data.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    : '';
+  const dateIn = formatISTDate(data.payment_date);
+  const timeStr = formatISTTime(data.created_at);
 
   const rows: Array<[string, string]> = [
     ['Receipt No', data.receipt_number],
-    ['Date & Time', `${data.payment_date}${timeStr ? '  ' + timeStr : ''}`],
+    ['Date & Time', `${dateIn}${timeStr ? '  ' + timeStr : ''}`],
     ['Member', data.member_name],
     ['Mobile', data.member_phone || '—'],
     ['Details', data.category_label],
@@ -180,7 +201,7 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     data.remaining_amount !== undefined && data.remaining_amount !== null
       ? `Remaining Balance: ${formatINR(data.remaining_amount)}`
       : null,
-    `Date: ${data.payment_date}`,
+    `Date & Time: ${formatISTDate(data.payment_date)}${data.created_at ? ' ' + formatISTTime(data.created_at) : ''}`,
     data.received_by ? `Received By: ${data.received_by}` : null,
     fullPdfUrl ? `Receipt PDF: ${fullPdfUrl}` : null,
   ]

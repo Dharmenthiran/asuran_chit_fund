@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
+import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, formatISTDate, formatISTTime, ReceiptPayload, sendPaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -1083,8 +1083,8 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       ...filteredPayments.map((p) =>
         [
           p.receipt_number,
-          p.payment_date,
-          new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          formatISTDate(p.payment_date),
+          formatISTTime(p.created_at),
           p.member_code ?? '',
           p.member_name ?? '',
           p.payment_method,
@@ -1124,7 +1124,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
         const rem = getPlanRemaining(p);
         return [
           p.receipt_number,
-          `${p.payment_date} ${new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          `${formatISTDate(p.payment_date)} ${formatISTTime(p.created_at)}`,
           `${p.member_code ?? ''} - ${p.member_name ?? ''}`,
           p.payment_method,
           Number(p.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
@@ -1227,9 +1227,9 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                 <tr key={p.id}>
                   <td>{p.receipt_number}</td>
                   <td>
-                    <div>{p.payment_date}</div>
+                    <div>{formatISTDate(p.payment_date)}</div>
                     <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                      {new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      {formatISTTime(p.created_at)}
                     </div>
                   </td>
                   <td>{p.member_code} — {p.member_name}</td>
@@ -1299,7 +1299,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                 </div>
                 <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
                   <span>
-                    {p.payment_date} {new Date(p.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {p.payment_method}
+                    {formatISTDate(p.payment_date)} {formatISTTime(p.created_at)} · {p.payment_method}
                   </span>
                   <span>{p.receipt_number}</span>
                 </div>

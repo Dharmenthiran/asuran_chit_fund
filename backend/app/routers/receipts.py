@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Literal, Optional
@@ -81,6 +82,22 @@ def _safe_filename(raw: str) -> str:
     return cleaned.strip("_") or "Receipt"
 
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _fmt_ist_date_time(payment_date_str: str, created_at: Optional[datetime]) -> tuple[str, str]:
+    try:
+        d_obj = datetime.strptime(payment_date_str, "%Y-%m-%d")
+        date_in = d_obj.strftime("%d-%m-%Y")
+    except Exception:
+        date_in = payment_date_str
+    time_in = ""
+    if created_at is not None:
+        dt = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=timezone.utc)
+        time_in = dt.astimezone(_IST).strftime("%I:%M:%S %p IST")
+    return date_in, time_in
+
+
 def _fmt_inr(val: str) -> str:
     try:
         num = float(val)
@@ -93,6 +110,7 @@ def _render_receipt_pdf_bytes(
     *,
     receipt_number: str,
     payment_date: str,
+    created_at: Optional[datetime] = None,
     member_name: str,
     member_phone: Optional[str],
     details: str,
@@ -142,12 +160,13 @@ def _render_receipt_pdf_bytes(
     draw.rounded_rectangle([w - 196, 108, w - 52, 146], radius=16, fill="#16a34a")
     draw.text((w - 124, 127), "CONFIRMED", fill="#ffffff", font=font_badge, anchor="mm")
 
-    # Meta bar (Receipt No & Date)
+    # Meta bar (Receipt No & Date/Time in IST)
+    date_in, time_in = _fmt_ist_date_time(payment_date, created_at)
     draw.rectangle([52, 202, w - 52, 268], fill="#f1f5f9", outline="#cbd5e1", width=2)
-    draw.text((72, 224), "Receipt No:", fill="#475569", font=font_bold)
-    draw.text((210, 224), receipt_number, fill="#0f172a", font=font_reg)
-    draw.text((w - 290, 224), "Date:", fill="#475569", font=font_bold)
-    draw.text((w - 220, 224), payment_date, fill="#0f172a", font=font_reg)
+    draw.text((72, 224), "Receipt:", fill="#475569", font=font_bold)
+    draw.text((168, 224), receipt_number, fill="#0f172a", font=font_reg)
+    draw.text((w - 395, 224), "Date & Time:", fill="#475569", font=font_bold)
+    draw.text((w - 258, 224), f"{date_in} {time_in}".strip(), fill="#0f172a", font=font_small)
 
     # Structured details table
     rows: list[tuple[str, str]] = [
@@ -237,6 +256,7 @@ def get_receipt_pdf(
         pdf_bytes = _render_receipt_pdf_bytes(
             receipt_number=p.receipt_number,
             payment_date=p.payment_date.isoformat(),
+            created_at=p.created_at,
             member_name=member_name_str,
             member_phone=p.member.phone if p.member else None,
             details=f"{p.fund.name if p.fund else 'Chit'} (Month {p.installment.month_number if p.installment else ''})",
@@ -270,6 +290,7 @@ def get_receipt_pdf(
         pdf_bytes = _render_receipt_pdf_bytes(
             receipt_number=cp.receipt_number,
             payment_date=cp.payment_date.isoformat(),
+            created_at=cp.created_at,
             member_name=member_name_str,
             member_phone=cp.member.phone if cp.member else None,
             details=f"Collection ({cp.plan.collection_plan})" if cp.plan else "Collection Payment",
