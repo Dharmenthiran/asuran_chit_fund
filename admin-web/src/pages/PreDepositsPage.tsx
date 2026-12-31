@@ -62,6 +62,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
   const [givenBy, setGivenBy] = useState('');
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [proofPhotoData, setProofPhotoData] = useState<string | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ src: string; title: string } | null>(null);
 
   const load = () => {
     apiFetch<PreDepositRecord[]>('/admin/pre-deposits', token)
@@ -261,6 +262,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
               <th>Member</th>
               <th>Method</th>
               <th className="num">Credit Amount</th>
+              <th>Reference</th>
               <th>Signature</th>
               <th>Notes</th>
               <th>Action</th>
@@ -269,7 +271,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
           <tbody>
             {filteredRecords.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                <td colSpan={10} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                   No credit records found.
                 </td>
               </tr>
@@ -286,23 +288,31 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
                   <td>{r.payment_method}</td>
                   <td className="num"><strong>{formatINR(r.amount)}</strong></td>
                   <td>
-                    <div className="row-gap" style={{ alignItems: 'center' }}>
-                      {r.proof_photo_data && (
-                        <img src={r.proof_photo_data} alt="Proof" style={{ height: 26, width: 34, objectFit: 'cover', borderRadius: 4, border: '1px solid #cbd5e1' }} />
-                      )}
-                      {r.signature_data ? (
-                        <div>
-                          <img
-                            src={r.signature_data}
-                            alt="Signature"
-                            style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
-                          />
-                          {r.given_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.given_by}</div>}
-                        </div>
-                      ) : (
-                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r.given_by || '—'}</span>
-                      )}
-                    </div>
+                    {r.proof_photo_data ? (
+                      <img
+                        src={r.proof_photo_data}
+                        alt="Reference"
+                        onClick={() => setPreviewPhoto({ src: r.proof_photo_data!, title: `${r.member_name ?? ''} · ${r.receipt_number}` })}
+                        style={{ height: 38, width: 52, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'pointer', display: 'block' }}
+                        title="Tap to view Reference photo"
+                      />
+                    ) : (
+                      <span style={{ color: 'var(--muted)' }}>—</span>
+                    )}
+                  </td>
+                  <td>
+                    {r.signature_data ? (
+                      <div>
+                        <img
+                          src={r.signature_data}
+                          alt="Signature"
+                          style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
+                        />
+                        {r.given_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.given_by}</div>}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r.given_by || '—'}</span>
+                    )}
                   </td>
                   <td>{r.notes ?? '—'}</td>
                   <td>
@@ -338,8 +348,9 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
                     {r.proof_photo_data && (
                       <img
                         src={r.proof_photo_data}
-                        alt="Proof"
-                        style={{ height: 34, width: 44, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 4 }}
+                        alt="Reference"
+                        onClick={() => setPreviewPhoto({ src: r.proof_photo_data!, title: `${r.member_name ?? ''} · ${r.receipt_number}` })}
+                        style={{ height: 38, width: 52, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer' }}
                       />
                     )}
                     {r.signature_data && (
@@ -360,6 +371,18 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
           )}
         </div>
       </div>
+
+      {previewPhoto && (
+        <div className="modal-backdrop" onClick={() => setPreviewPhoto(null)}>
+          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>Reference Photo — {previewPhoto.title}</h3>
+              <button className="btn" type="button" onClick={() => setPreviewPhoto(null)}>Close</button>
+            </div>
+            <img src={previewPhoto.src} alt="Reference" style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8, background: '#f8fafc' }} />
+          </div>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>

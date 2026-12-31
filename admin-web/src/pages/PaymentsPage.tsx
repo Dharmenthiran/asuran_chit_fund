@@ -74,6 +74,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
   const [receivedBy, setReceivedBy] = useState('');
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [proofPhotoData, setProofPhotoData] = useState<string | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ src: string; title: string } | null>(null);
 
   // Photo ledger review
   const [photoFundId, setPhotoFundId] = useState<string>('');
@@ -686,6 +687,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
               <th>Month</th>
               <th>Method</th>
               <th className="num">Amount</th>
+              <th>Reference</th>
               <th>Signature</th>
               <th>Notes</th>
               <th>Action</th>
@@ -694,7 +696,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
           <tbody>
             {filteredPayments.length === 0 ? (
               <tr>
-                <td colSpan={10} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                <td colSpan={11} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                   No payments match the selected filters.
                 </td>
               </tr>
@@ -714,19 +716,27 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                   <td>{p.payment_method}</td>
                   <td className="num">{formatINR(p.amount)}</td>
                   <td>
-                    <div className="row-gap" style={{ alignItems: 'center' }}>
-                      {p.proof_photo_data && (
-                        <img src={p.proof_photo_data} alt="Proof" style={{ height: 26, width: 34, objectFit: 'cover', borderRadius: 4, border: '1px solid #cbd5e1' }} />
-                      )}
-                      {p.signature_data ? (
-                        <div>
-                          <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
-                          {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
-                        </div>
-                      ) : (
-                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
-                      )}
-                    </div>
+                    {p.proof_photo_data ? (
+                      <img
+                        src={p.proof_photo_data}
+                        alt="Reference"
+                        onClick={() => setPreviewPhoto({ src: p.proof_photo_data!, title: `${p.member_name ?? ''} · ${p.receipt_number}` })}
+                        style={{ height: 38, width: 52, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'pointer', display: 'block' }}
+                        title="Tap to view Reference photo"
+                      />
+                    ) : (
+                      <span style={{ color: 'var(--muted)' }}>—</span>
+                    )}
+                  </td>
+                  <td>
+                    {p.signature_data ? (
+                      <div>
+                        <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
+                        {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
+                    )}
                   </td>
                   <td>{p.notes ?? <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                   <td className="row-gap">
@@ -796,8 +806,9 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                     {p.proof_photo_data && (
                       <img
                         src={p.proof_photo_data}
-                        alt="Proof"
-                        style={{ height: 34, width: 44, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 4 }}
+                        alt="Reference"
+                        onClick={() => setPreviewPhoto({ src: p.proof_photo_data!, title: `${p.member_name ?? ''} · ${p.receipt_number}` })}
+                        style={{ height: 38, width: 52, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 6, cursor: 'pointer' }}
                       />
                     )}
                     {p.signature_data && (
@@ -853,6 +864,18 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
           )}
         </div>
       </div>
+
+      {previewPhoto && (
+        <div className="modal-backdrop" onClick={() => setPreviewPhoto(null)}>
+          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <h3 style={{ margin: 0 }}>Reference Photo — {previewPhoto.title}</h3>
+              <button className="btn" type="button" onClick={() => setPreviewPhoto(null)}>Close</button>
+            </div>
+            <img src={previewPhoto.src} alt="Reference" style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8, background: '#f8fafc' }} />
+          </div>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
