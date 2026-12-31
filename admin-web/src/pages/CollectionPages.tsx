@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { MessageCircle, MessageSquare } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
 
 interface CollectionMember {
@@ -55,12 +56,24 @@ interface CollectionPayment {
   created_at: string;
 }
 
+interface TodayPendingItem {
+  plan_id: number;
+  collection_member_id: number;
+  member_code: string;
+  member_name: string;
+  member_phone: string;
+  collection_plan: string;
+  installment_amount: string;
+  remaining_amount: string;
+}
+
 export function CollectionDashboardPage({ token }: { token: string }) {
   const [data, setData] = useState<{
     active_collection_members: number;
     total_collection_entries: number;
     total_collected: string;
     today_collected: string;
+    today_pending?: TodayPendingItem[];
     recent_payments: CollectionPayment[];
   } | null>(null);
   const [error, setError] = useState('');
@@ -73,6 +86,10 @@ export function CollectionDashboardPage({ token }: { token: string }) {
 
   if (error) return <div className="alert alert-error">{error}</div>;
   if (!data) return <div className="card">Loading collection dashboard...</div>;
+
+  const pendingList = data.today_pending ?? [];
+  const buildPendingText = (item: TodayPendingItem) =>
+    `Hello ${item.member_name}, gentle reminder from Asuran Chits for your ${item.collection_plan} collection due today: ${formatINR(item.installment_amount)} (Remaining balance: ${formatINR(item.remaining_amount)}). Please pay today. Thank you!`;
 
   return (
     <div>
@@ -93,6 +110,110 @@ export function CollectionDashboardPage({ token }: { token: string }) {
           <div className="stat-label">Total Collected</div>
           <div className="stat-value">{formatINR(data.total_collected)}</div>
         </div>
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Today Pending Collection ({pendingList.length})</h3>
+          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Auto-clears when paid today</span>
+        </div>
+        {pendingList.length === 0 ? (
+          <p style={{ color: 'var(--muted)', margin: 0 }}>All active collection members have paid today.</p>
+        ) : (
+          <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+            <table className="desktop-only-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Plan</th>
+                  <th className="num">Installment</th>
+                  <th className="num">Remaining</th>
+                  <th>Remind</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingList.map((item) => {
+                  const p10 = to10Digits(item.member_phone);
+                  const txt = buildPendingText(item);
+                  return (
+                    <tr key={item.plan_id}>
+                      <td><strong>{item.member_code}</strong> — {item.member_name}</td>
+                      <td><span className="badge badge-active">{item.collection_plan}</span></td>
+                      <td className="num">{formatINR(item.installment_amount)}</td>
+                      <td className="num">{formatINR(item.remaining_amount)}</td>
+                      <td className="row-gap">
+                        {p10 ? (
+                          <>
+                            <a
+                              className="btn btn-primary"
+                              href={`https://wa.me/91${p10}?text=${encodeURIComponent(txt)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Send WhatsApp Reminder"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageCircle size={15} />
+                            </a>
+                            <a
+                              className="btn"
+                              href={`sms:+91${p10}?body=${encodeURIComponent(txt)}`}
+                              title="Send SMS Reminder"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageSquare size={15} />
+                            </a>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>No phone</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="mobile-only-cards">
+              {pendingList.map((item) => {
+                const p10 = to10Digits(item.member_phone);
+                const txt = buildPendingText(item);
+                return (
+                  <div key={item.plan_id} className="mobile-list-card">
+                    <div className="mobile-list-top">
+                      <span className="mobile-list-title">{item.member_code} — {item.member_name}</span>
+                      <span className="mobile-list-amount">{formatINR(item.installment_amount)}</span>
+                    </div>
+                    <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
+                      <span>{item.collection_plan}</span>
+                      <span>Rem: {formatINR(item.remaining_amount)}</span>
+                    </div>
+                    {p10 && (
+                      <div className="row-gap">
+                        <a
+                          className="btn btn-primary"
+                          href={`https://wa.me/91${p10}?text=${encodeURIComponent(txt)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Send WhatsApp Reminder"
+                          style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <MessageCircle size={16} />
+                        </a>
+                        <a
+                          className="btn"
+                          href={`sms:+91${p10}?body=${encodeURIComponent(txt)}`}
+                          title="Send SMS Reminder"
+                          style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <MessageSquare size={16} />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -1096,10 +1217,40 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   </td>
                   <td>{p.notes ?? '—'}</td>
                   <td className="row-gap">
-                    <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
-                    <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
-                    <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
-                    <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                    {(() => {
+                      const rp = toReceiptPayload(p);
+                      const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                      const smsHref = buildSmsHref(rp, rp.member_phone);
+                      return (
+                        <>
+                          {waHref && (
+                            <a
+                              className="btn btn-primary"
+                              href={waHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Send Member WhatsApp"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageCircle size={15} />
+                            </a>
+                          )}
+                          {smsHref && (
+                            <a
+                              className="btn"
+                              href={smsHref}
+                              title="Send Member SMS"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageSquare size={15} />
+                            </a>
+                          )}
+                          <button className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>PDF</button>
+                          <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
+                          <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                        </>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))
@@ -1138,10 +1289,40 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   </div>
                 )}
                 <div className="row-gap">
-                  <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
-                  <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
-                  <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
-                  <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                  {(() => {
+                    const rp = toReceiptPayload(p);
+                    const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                    const smsHref = buildSmsHref(rp, rp.member_phone);
+                    return (
+                      <>
+                        {waHref && (
+                          <a
+                            className="btn btn-primary"
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Send Member WhatsApp"
+                            style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                          >
+                            <MessageCircle size={16} />
+                          </a>
+                        )}
+                        {smsHref && (
+                          <a
+                            className="btn"
+                            href={smsHref}
+                            title="Send Member SMS"
+                            style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                          >
+                            <MessageSquare size={16} />
+                          </a>
+                        )}
+                        <button className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>PDF</button>
+                        <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
+                        <button className="btn btn-danger" onClick={() => handleDelete(p)}>Delete</button>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             ))

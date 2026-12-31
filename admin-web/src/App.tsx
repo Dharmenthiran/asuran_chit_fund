@@ -32,8 +32,8 @@ type Page =
 
 function resolveInitialAdminPage(u: UserSummary): Page {
   if (u.role === 'MEMBER') return 'member_dashboard';
-  if (!u.allowed_pages || u.allowed_pages.length === 0 || u.allowed_pages.includes('dashboard')) {
-    return 'dashboard';
+  if (!u.allowed_pages || u.allowed_pages.length === 0 || u.allowed_pages.includes('collection_dashboard')) {
+    return 'collection_dashboard';
   }
   return u.allowed_pages[0] as Page;
 }
@@ -53,7 +53,7 @@ export default function App() {
     const saved = localStorage.getItem('cf_token');
     return Boolean(saved && !isTokenExpiredOrInvalid(saved));
   });
-  const [page, setPage] = useState<Page>('dashboard');
+  const [page, setPage] = useState<Page>('collection_dashboard');
   const [menuOpen, setMenuOpen] = useState(false);
 
   const go = (next: Page) => {
@@ -305,37 +305,6 @@ export default function App() {
           <img src="/logo.png" alt="Logo" className="brand-logo" />
           <span>Asuran Chit Fund</span>
         </div>
-        {showChitSection && (
-          <>
-            <div className="nav-section">Chit</div>
-            {canAccess('dashboard') && (
-              <button className={`nav-btn ${activePage === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
-                <LayoutDashboard size={17} /> Dashboard
-              </button>
-            )}
-            {canAccess('funds') && (
-              <button className={`nav-btn ${activePage === 'funds' ? 'active' : ''}`} onClick={() => go('funds')}>
-                <Landmark size={17} /> Chit Funds
-              </button>
-            )}
-            {canAccess('members') && (
-              <button className={`nav-btn ${activePage === 'members' ? 'active' : ''}`} onClick={() => go('members')}>
-                <Users size={17} /> Members
-              </button>
-            )}
-            {canAccess('payments') && (
-              <button className={`nav-btn ${activePage === 'payments' ? 'active' : ''}`} onClick={() => go('payments')}>
-                <CreditCard size={17} /> Payments
-              </button>
-            )}
-            {canAccess('reports') && (
-              <button className={`nav-btn ${activePage === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
-                <BarChart3 size={17} /> Reports & Backups
-              </button>
-            )}
-          </>
-        )}
-
         {showCollectionSection && (
           <>
             <div className="nav-section">Collection</div>
@@ -369,6 +338,37 @@ export default function App() {
                 onClick={() => go('collection_payments')}
               >
                 <CreditCard size={17} /> Payments
+              </button>
+            )}
+          </>
+        )}
+
+        {showChitSection && (
+          <>
+            <div className="nav-section">Chit</div>
+            {canAccess('dashboard') && (
+              <button className={`nav-btn ${activePage === 'dashboard' ? 'active' : ''}`} onClick={() => go('dashboard')}>
+                <LayoutDashboard size={17} /> Dashboard
+              </button>
+            )}
+            {canAccess('funds') && (
+              <button className={`nav-btn ${activePage === 'funds' ? 'active' : ''}`} onClick={() => go('funds')}>
+                <Landmark size={17} /> Chit Funds
+              </button>
+            )}
+            {canAccess('members') && (
+              <button className={`nav-btn ${activePage === 'members' ? 'active' : ''}`} onClick={() => go('members')}>
+                <Users size={17} /> Members
+              </button>
+            )}
+            {canAccess('payments') && (
+              <button className={`nav-btn ${activePage === 'payments' ? 'active' : ''}`} onClick={() => go('payments')}>
+                <CreditCard size={17} /> Payments
+              </button>
+            )}
+            {canAccess('reports') && (
+              <button className={`nav-btn ${activePage === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
+                <BarChart3 size={17} /> Reports & Backups
               </button>
             )}
           </>

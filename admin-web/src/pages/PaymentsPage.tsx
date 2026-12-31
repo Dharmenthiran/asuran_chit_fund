@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { MessageCircle, MessageSquare } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -688,10 +689,40 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                   </td>
                   <td>{p.notes ?? <span style={{ color: 'var(--muted)' }}>—</span>}</td>
                   <td className="row-gap">
-                    <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
-                    <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
-                    <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
-                    <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
+                    {(() => {
+                      const rp = toReceiptPayload(p);
+                      const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                      const smsHref = buildSmsHref(rp, rp.member_phone);
+                      return (
+                        <>
+                          {waHref && (
+                            <a
+                              className="btn btn-primary"
+                              href={waHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Send Member WhatsApp"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageCircle size={15} />
+                            </a>
+                          )}
+                          {smsHref && (
+                            <a
+                              className="btn"
+                              href={smsHref}
+                              title="Send Member SMS"
+                              style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                            >
+                              <MessageSquare size={15} />
+                            </a>
+                          )}
+                          <button className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>PDF</button>
+                          <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
+                          <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
+                        </>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))
@@ -734,10 +765,40 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                   </div>
                 )}
                 <div className="row-gap">
-                  <button className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(p))}>PDF</button>
-                  <button className="btn btn-primary" onClick={() => handleSendWhatsApp(p)}>WhatsApp</button>
-                  <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
-                  <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
+                  {(() => {
+                    const rp = toReceiptPayload(p);
+                    const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                    const smsHref = buildSmsHref(rp, rp.member_phone);
+                    return (
+                      <>
+                        {waHref && (
+                          <a
+                            className="btn btn-primary"
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Send Member WhatsApp"
+                            style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                          >
+                            <MessageCircle size={16} />
+                          </a>
+                        )}
+                        {smsHref && (
+                          <a
+                            className="btn"
+                            href={smsHref}
+                            title="Send Member SMS"
+                            style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                          >
+                            <MessageSquare size={16} />
+                          </a>
+                        )}
+                        <button className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>PDF</button>
+                        <button className="btn" onClick={() => handleEditNotes(p)}>Edit Notes</button>
+                        <button className="btn btn-danger" onClick={() => handleDeletePayment(p)}>Delete</button>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             ))

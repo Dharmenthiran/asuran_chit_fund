@@ -176,43 +176,18 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
 }
 
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<string> {
-  const memberPhone10 = to10Digits(data.member_phone);
   const adminPhone10 = to10Digits(data.admin_phone);
+  const memberPhone10 = to10Digits(data.member_phone);
   const summary = buildReceiptSummaryText(data);
 
-  const logo = await getLogoDataUrl();
-  const doc = buildReceiptPdfDoc(data, logo);
-  const blob = doc.output('blob');
-  const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
-
-  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({
-        title: `Receipt ${data.receipt_number}`,
-        text: summary,
-        files: [file],
-      });
-      const nums = [memberPhone10 ? `Member: ${memberPhone10}` : null, adminPhone10 ? `Admin: ${adminPhone10}` : null]
-        .filter(Boolean)
-        .join(' | ');
-      return `Shared PDF & receipt text via WhatsApp.${nums ? ` (${nums})` : ''}`;
-    } catch {
-      // User cancelled or share failed; fall through to wa.me
-    }
+  if (adminPhone10) {
+    window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    return `Opened Admin WhatsApp chat (+91 ${adminPhone10}).`;
   }
-
-  const parts: string[] = [];
   if (memberPhone10) {
     window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    parts.push(`Opened WhatsApp for Member (+91 ${memberPhone10}).`);
+    return `Admin phone not set — opened Member WhatsApp (+91 ${memberPhone10}).`;
   }
-  if (adminPhone10 && adminPhone10 !== memberPhone10) {
-    window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    parts.push(`Opened WhatsApp for Admin (+91 ${adminPhone10}).`);
-  }
-  if (parts.length === 0) {
-    return 'No 10-digit WhatsApp number found for Member or Admin.';
-  }
-  return parts.join(' ');
+  return 'Set Admin phone number on Users page to open Admin WhatsApp.';
 }
 

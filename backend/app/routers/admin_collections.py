@@ -148,6 +148,7 @@ def collection_dashboard(
     admin: Annotated[User, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
 ):
+    today = date.today()
     active_members = db.scalar(
         select(func.count(CollectionMember.id)).where(CollectionMember.status == "ACTIVE")
     ) or 0
@@ -162,21 +163,76 @@ def collection_dashboard(
     today_collected_raw = db.scalar(
         select(func.coalesce(func.sum(CollectionPayment.amount), 0)).where(
             CollectionPayment.status == "CONFIRMED",
-            CollectionPayment.payment_date == date.today(),
+            CollectionPayment.payment_date == today,
         )
     )
     recent = db.scalars(
         select(CollectionPayment)
+        .options(selectinload(CollectionPayment.member), selectinload(CollectionPayment.plan))
         .where(CollectionPayment.status == "CONFIRMED")
         .order_by(CollectionPayment.created_at.desc())
         .limit(10)
     ).all()
+
+    active_plans = db.scalars(
+        select(CollectionPlan)
+        .options(selectinload(CollectionPlan.member))
+        .where(CollectionPlan.status == "ACTIVE")
+        .order_by(CollectionPlan.id.desc())
+    ).all()
+
+    paid_today_member_ids = set(
+        db.scalars(
+            select(CollectionPayment.collection_member_id).where(
+                CollectionPayment.status == "CONFIRMED",
+                CollectionPayment.payment_date == today,
+            )
+        ).all()
+    )
+
+    plan_totals: dict[int, Decimal] = {}
+    if active_plans:
+        plan_ids = [pl.id for pl in active_plans]
+        rows = db.execute(
+            select(
+                CollectionPayment.collection_plan_id,
+                func.coalesce(func.sum(CollectionPayment.amount), 0),
+            )
+            .where(
+                CollectionPayment.collection_plan_id.in_(plan_ids),
+                CollectionPayment.status == "CONFIRMED",
+            )
+            .group_by(CollectionPayment.collection_plan_id)
+        ).all()
+        plan_totals = {pid: Decimal(str(tot or "0.00")) for pid, tot in rows if pid is not None}
+
+    today_pending = []
+    for pl in active_plans:
+        if pl.member is None or pl.member.status != "ACTIVE":
+            continue
+        if pl.collection_member_id in paid_today_member_ids:
+            continue
+        collected = plan_totals.get(pl.id, Decimal("0.00"))
+        remaining = max(Decimal(pl.total_cash_given) - collected, Decimal("0.00"))
+        if remaining <= Decimal("0.00"):
+            continue
+        today_pending.append({
+            "plan_id": pl.id,
+            "collection_member_id": pl.collection_member_id,
+            "member_code": pl.member.member_code,
+            "member_name": pl.member.full_name,
+            "member_phone": pl.member.phone,
+            "collection_plan": pl.collection_plan,
+            "installment_amount": str(pl.installment_amount),
+            "remaining_amount": str(remaining),
+        })
 
     return {
         "active_collection_members": active_members,
         "total_collection_entries": total_entries,
         "total_collected": str(Decimal(str(total_collected_raw or "0.00"))),
         "today_collected": str(Decimal(str(today_collected_raw or "0.00"))),
+        "today_pending": today_pending,
         "recent_payments": [_payment_dict(p) for p in recent],
     }
 
