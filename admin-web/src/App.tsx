@@ -286,8 +286,9 @@ export default function App() {
   };
 
   const activePage: Page = canAccess(page) ? page : resolveInitialAdminPage(user);
-  const showChitSection = ['dashboard', 'funds', 'members', 'payments', 'reports'].some((p) => canAccess(p as Page));
+  const showChitSection = ['dashboard', 'funds', 'members', 'payments'].some((p) => canAccess(p as Page));
   const showCollectionSection = ['collection_dashboard', 'collection_members', 'collection_plans', 'collection_payments'].some((p) => canAccess(p as Page));
+  const showAdminSection = ['users', 'reports'].some((p) => canAccess(p as Page));
 
   return (
     <div className="layout">
@@ -366,23 +367,25 @@ export default function App() {
                 <CreditCard size={17} /> Payments
               </button>
             )}
+          </>
+        )}
+
+        {showAdminSection && (
+          <>
+            <div className="nav-section">Admin</div>
+            {canAccess('users') && (
+              <button
+                className={`nav-btn ${activePage === 'users' ? 'active' : ''}`}
+                onClick={() => go('users')}
+              >
+                <ShieldCheck size={17} /> Users & Permissions
+              </button>
+            )}
             {canAccess('reports') && (
               <button className={`nav-btn ${activePage === 'reports' ? 'active' : ''}`} onClick={() => go('reports')}>
                 <BarChart3 size={17} /> Reports & Backups
               </button>
             )}
-          </>
-        )}
-
-        {canAccess('users') && (
-          <>
-            <div className="nav-section">Admin</div>
-            <button
-              className={`nav-btn ${activePage === 'users' ? 'active' : ''}`}
-              onClick={() => go('users')}
-            >
-              <ShieldCheck size={17} /> Users & Permissions
-            </button>
           </>
         )}
 
