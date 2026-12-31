@@ -4,10 +4,12 @@ import base64
 import hashlib
 import hmac
 from io import BytesIO
+from pathlib import Path
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -15,6 +17,8 @@ from app.database import get_db
 from app.models import CollectionPayment, CollectionPlan, Payment
 
 router = APIRouter(prefix="/receipts", tags=["Receipts"])
+
+_LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "logo.png"
 
 
 def sign_receipt_token(kind: Literal["chit", "collection"], payment_id: int) -> str:
@@ -34,6 +38,31 @@ def _verify_receipt_token(kind: str, payment_id: int, sig: str) -> bool:
     return hmac.compare_digest(expected, sig)
 
 
+def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = (
+        [
+            "arialbd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        if bold
+        else [
+            "arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        ]
+    )
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except Exception:
+        return ImageFont.load_default()
+
+
 def _decode_signature_image(data_url: Optional[str]) -> Optional[Image.Image]:
     if not data_url:
         return None
@@ -45,6 +74,21 @@ def _decode_signature_image(data_url: Optional[str]) -> Optional[Image.Image]:
         return None
 
 
+def _safe_filename(raw: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in raw.strip())
+    while "__" in cleaned:
+        cleaned = cleaned.replace("__", "_")
+    return cleaned.strip("_") or "Receipt"
+
+
+def _fmt_inr(val: str) -> str:
+    try:
+        num = float(val)
+        return f"Rs. {num:,.2f}"
+    except Exception:
+        return f"Rs. {val}"
+
+
 def _render_receipt_pdf_bytes(
     *,
     receipt_number: str,
@@ -53,81 +97,126 @@ def _render_receipt_pdf_bytes(
     member_phone: Optional[str],
     details: str,
     method: str,
+    reference_number: Optional[str],
     amount: str,
     remaining: Optional[str],
     notes: Optional[str],
     received_by: Optional[str],
     signature_data: Optional[str],
 ) -> bytes:
-    w, h = 900, 1180
-    img = Image.new("RGB", (w, h), "white")
+    w, h = 920, 1240
+    img = Image.new("RGB", (w, h), "#ffffff")
     draw = ImageDraw.Draw(img)
 
-    try:
-        font_title = ImageFont.truetype("arialbd.ttf", 34)
-        font_sub = ImageFont.truetype("arial.ttf", 22)
-        font_bold = ImageFont.truetype("arialbd.ttf", 24)
-        font_reg = ImageFont.truetype("arial.ttf", 24)
-    except Exception:
-        font_title = ImageFont.load_default()
-        font_sub = font_title
-        font_bold = font_title
-        font_reg = font_title
+    font_title = _load_font(30, bold=True)
+    font_sub = _load_font(19, bold=False)
+    font_badge = _load_font(18, bold=True)
+    font_bold = _load_font(22, bold=True)
+    font_reg = _load_font(22, bold=False)
+    font_amt_lbl = _load_font(18, bold=True)
+    font_amt_val = _load_font(32, bold=True)
+    font_small = _load_font(17, bold=False)
 
-    draw.rectangle([30, 30, w - 30, h - 30], outline="#cbd5e1", width=3)
-    draw.text((w // 2, 75), "ASURAN CHITS PRIVATE LIMITED", fill="#0f172a", font=font_title, anchor="mm")
-    draw.text((w // 2, 118), "OFFICIAL PAYMENT RECEIPT", fill="#475569", font=font_sub, anchor="mm")
-    draw.line([60, 150, w - 60, 150], fill="#94a3b8", width=2)
+    # Outer receipt frame
+    draw.rectangle([28, 28, w - 28, h - 28], outline="#cbd5e1", width=3)
 
+    # Header banner
+    draw.rectangle([28, 28, w - 28, 178], fill="#1e3a8a")
+    draw.rectangle([28, 172, w - 28, 180], fill="#f59e0b")
+
+    if _LOGO_PATH.exists():
+        try:
+            logo = Image.open(_LOGO_PATH).convert("RGBA")
+            logo.thumbnail((110, 110))
+            lx = 56
+            ly = 48
+            draw.rounded_rectangle([lx - 6, ly - 6, lx + logo.width + 6, ly + logo.height + 6], radius=10, fill="#ffffff")
+            img.paste(logo, (lx, ly), mask=logo.split()[3])
+        except Exception:
+            pass
+
+    draw.text((196, 76), "ASURAN CHITS PRIVATE LIMITED", fill="#ffffff", font=font_title)
+    draw.text((196, 118), "OFFICIAL PAYMENT RECEIPT", fill="#cbd5e1", font=font_sub)
+
+    # Status pill
+    draw.rounded_rectangle([w - 196, 62, w - 52, 100], radius=16, fill="#16a34a")
+    draw.text((w - 124, 81), "CONFIRMED", fill="#ffffff", font=font_badge, anchor="mm")
+
+    # Meta bar (Receipt No & Date)
+    draw.rectangle([52, 202, w - 52, 268], fill="#f1f5f9", outline="#cbd5e1", width=2)
+    draw.text((72, 224), "Receipt No:", fill="#475569", font=font_bold)
+    draw.text((210, 224), receipt_number, fill="#0f172a", font=font_reg)
+    draw.text((w - 290, 224), "Date:", fill="#475569", font=font_bold)
+    draw.text((w - 220, 224), payment_date, fill="#0f172a", font=font_reg)
+
+    # Structured details table
     rows: list[tuple[str, str]] = [
-        ("Receipt No", receipt_number),
-        ("Date", payment_date),
-        ("Member", member_name),
-        ("Mobile", member_phone or "—"),
-        ("Details", details),
-        ("Method", method),
-        ("Amount Paid", f"Rs. {amount}"),
+        ("Member Name", member_name),
+        ("Mobile Number", member_phone or "—"),
+        ("Payment For", details),
+        ("Payment Method", method),
     ]
-    if remaining is not None:
-        rows.append(("Remaining", f"Rs. {remaining}"))
-    if notes:
-        rows.append(("Notes", notes))
+    if reference_number:
+        rows.append(("Reference No", reference_number))
     if received_by:
         rows.append(("Received By", received_by))
+    if notes:
+        rows.append(("Notes", notes))
 
-    y = 190
-    for label, val in rows:
-        draw.text((70, y), f"{label}:", fill="#334155", font=font_bold)
-        draw.text((290, y), str(val)[:46], fill="#0f172a", font=font_reg)
-        y += 58
+    table_top = 290
+    row_h = 58
+    draw.rectangle([52, table_top, w - 52, table_top + row_h * len(rows)], outline="#cbd5e1", width=2)
+    for idx, (label, val) in enumerate(rows):
+        ry = table_top + idx * row_h
+        bg = "#f8fafc" if idx % 2 == 0 else "#ffffff"
+        draw.rectangle([54, ry + 1, w - 54, ry + row_h - 1], fill=bg)
+        if idx > 0:
+            draw.line([52, ry, w - 52, ry], fill="#e2e8f0", width=2)
+        draw.line([280, ry, 280, ry + row_h], fill="#e2e8f0", width=2)
+        draw.text((72, ry + 17), label, fill="#475569", font=font_bold)
+        draw.text((300, ry + 17), str(val)[:44], fill="#0f172a", font=font_reg)
 
-    y += 20
-    draw.line([60, y, w - 60, y], fill="#cbd5e1", width=2)
-    y += 35
-    draw.text((70, y), "Receiver Signature:", fill="#334155", font=font_bold)
-    y += 45
+    # Highlighted Amount Box
+    amt_top = table_top + row_h * len(rows) + 28
+    amt_h = 104
+    draw.rounded_rectangle([52, amt_top, w - 52, amt_top + amt_h], radius=12, fill="#eff6ff", outline="#1d4ed8", width=3)
+    draw.text((78, amt_top + 18), "AMOUNT PAID", fill="#1e40af", font=font_amt_lbl)
+    draw.text((78, amt_top + 48), _fmt_inr(amount), fill="#0f172a", font=font_amt_val)
+
+    if remaining is not None:
+        draw.line([w // 2 + 20, amt_top + 16, w // 2 + 20, amt_top + amt_h - 16], fill="#93c5fd", width=2)
+        draw.text((w // 2 + 48, amt_top + 18), "REMAINING BALANCE", fill="#1e40af", font=font_amt_lbl)
+        draw.text((w // 2 + 48, amt_top + 48), _fmt_inr(remaining), fill="#b45309", font=font_amt_val)
+
+    # Signature section
+    sig_top = amt_top + amt_h + 36
+    draw.rounded_rectangle([w - 412, sig_top, w - 52, sig_top + 185], radius=10, fill="#ffffff", outline="#cbd5e1", width=2)
+    draw.text((w - 392, sig_top + 14), "Receiver Signature", fill="#475569", font=font_amt_lbl)
 
     sig_img = _decode_signature_image(signature_data)
     if sig_img is not None:
-        sig_img.thumbnail((340, 130))
-        bg = Image.new("RGB", sig_img.size, "white")
+        sig_img.thumbnail((310, 110))
+        bg = Image.new("RGB", sig_img.size, "#ffffff")
         bg.paste(sig_img, mask=sig_img.split()[3] if sig_img.mode == "RGBA" else None)
-        img.paste(bg, (70, y))
+        img.paste(bg, (w - 385, sig_top + 44))
     else:
-        draw.text((70, y + 20), "— Not signed —", fill="#94a3b8", font=font_sub)
+        draw.text((w - 385, sig_top + 82), "— Not signed —", fill="#94a3b8", font=font_sub)
 
-    draw.text((w // 2, h - 65), "Generated by Asuran Chit Fund Management Portal", fill="#64748b", font=font_sub, anchor="mm")
+    draw.line([w - 392, sig_top + 162, w - 72, sig_top + 162], fill="#94a3b8", width=2)
+
+    # Footer
+    draw.line([52, h - 92, w - 52, h - 92], fill="#e2e8f0", width=2)
+    draw.text(
+        (w // 2, h - 60),
+        "Thank you for your payment · Asuran Chit Fund Management Portal",
+        fill="#64748b",
+        font=font_small,
+        anchor="mm",
+    )
 
     out = BytesIO()
     img.save(out, format="PDF", resolution=120.0, optimize=True)
     return out.getvalue()
-
-
-def _safe_filename(raw: str) -> str:
-    cleaned = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in raw.strip())
-    while "__" in cleaned:
-        cleaned = cleaned.replace("__", "_")
-    return cleaned.strip("_") or "Receipt"
 
 
 @router.get("/{kind}/{payment_id}.pdf")
@@ -152,6 +241,7 @@ def get_receipt_pdf(
             member_phone=p.member.phone if p.member else None,
             details=f"{p.fund.name if p.fund else 'Chit'} (Month {p.installment.month_number if p.installment else ''})",
             method=p.payment_method,
+            reference_number=p.reference_number,
             amount=str(p.amount),
             remaining=None,
             notes=p.notes,
@@ -167,7 +257,6 @@ def get_receipt_pdf(
         if cp.collection_plan_id:
             plan = db.get(CollectionPlan, cp.collection_plan_id)
             if plan is not None:
-                from sqlalchemy import func, select
                 from decimal import Decimal
                 collected = db.scalar(
                     select(func.coalesce(func.sum(CollectionPayment.amount), 0)).where(
@@ -185,6 +274,7 @@ def get_receipt_pdf(
             member_phone=cp.member.phone if cp.member else None,
             details=f"Collection ({cp.plan.collection_plan})" if cp.plan else "Collection Payment",
             method=cp.payment_method,
+            reference_number=cp.reference_number,
             amount=str(cp.amount),
             remaining=rem_str,
             notes=cp.notes,
@@ -198,4 +288,3 @@ def get_receipt_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
     )
-
