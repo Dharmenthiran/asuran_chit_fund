@@ -915,6 +915,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   };
 
   const handleSendWhatsApp = async (p: CollectionPayment) => {
+    setLastRecorded(p);
     const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
     setMsg(statusText);
   };

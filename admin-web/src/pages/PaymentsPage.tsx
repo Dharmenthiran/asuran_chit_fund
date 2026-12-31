@@ -390,6 +390,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
   };
 
   const handleSendWhatsApp = async (p: Payment) => {
+    setLastRecorded(p);
     const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
     setMsg(statusText);
   };

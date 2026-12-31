@@ -171,12 +171,23 @@ export async function sendReceiptToPhone(
   const phone10 = to10Digits(rawPhone);
   const summary = buildReceiptSummaryText(data);
 
+  const supportsFileShare =
+    typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
+
+  if (!supportsFileShare) {
+    if (!phone10) {
+      return `${recipientLabel} has no 10-digit WhatsApp number.`;
+    }
+    window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    return `Opened WhatsApp for ${recipientLabel} (+91 ${phone10}).`;
+  }
+
   const logo = await getLogoDataUrl();
   const doc = buildReceiptPdfDoc(data, logo);
   const blob = doc.output('blob');
   const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
 
-  if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
+  if (navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({
         title: `Receipt ${data.receipt_number}`,
@@ -206,6 +217,31 @@ export async function openWhatsAppForNumber(data: ReceiptPayload, rawPhone?: str
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<string> {
   const memberPhone10 = to10Digits(data.member_phone);
   const adminPhone10 = to10Digits(data.admin_phone);
+  const summary = buildReceiptSummaryText(data);
+
+  const supportsFileShare =
+    typeof navigator !== 'undefined' && typeof navigator.canShare === 'function';
+
+  if (!supportsFileShare) {
+    const parts: string[] = [];
+    if (memberPhone10) {
+      window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+      parts.push(`Opened WhatsApp for Member (+91 ${memberPhone10}).`);
+    } else {
+      parts.push('Member has no 10-digit WhatsApp number.');
+    }
+    if (adminPhone10 && adminPhone10 !== memberPhone10) {
+      const opened = window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+      if (opened) {
+        parts.push(`Opened WhatsApp for Admin (+91 ${adminPhone10}).`);
+      } else {
+        parts.push(`Click "Send to Admin WhatsApp (+91 ${adminPhone10})" below.`);
+      }
+    } else if (!adminPhone10) {
+      parts.push('Set Admin phone number on Users page to send to Admin.');
+    }
+    return parts.join(' ');
+  }
 
   const parts: string[] = [];
   if (memberPhone10) {
@@ -215,15 +251,9 @@ export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<
   }
 
   if (adminPhone10 && adminPhone10 !== memberPhone10) {
-    const summary = buildReceiptSummaryText(data);
-    const opened = window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    if (opened) {
-      parts.push(`Opened WhatsApp for Admin (+91 ${adminPhone10}).`);
-    } else {
-      parts.push(`Click "Send to Admin WhatsApp (+91 ${adminPhone10})" button below if popup was blocked.`);
-    }
+    parts.push(`Click "Send to Admin WhatsApp (+91 ${adminPhone10})" to send to Admin.`);
   } else if (!adminPhone10) {
-    parts.push('Set Admin phone number on the Users page to send to Admin too.');
+    parts.push('Set Admin phone number on Users page to send to Admin.');
   }
 
   return parts.join(' ');
