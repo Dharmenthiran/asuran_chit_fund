@@ -20,10 +20,29 @@ from app.schemas import (
     UpdateUserRequest,
     UserSummary,
 )
-from app.security import hash_password
+from app.security import hash_password, verify_password
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/admin", tags=["Admin - Members & Users"])
+
+
+def _ensure_unique_credentials(
+    db: Session,
+    username: str,
+    password: str,
+    *,
+    exclude_user_id: Optional[int] = None,
+) -> None:
+    """Allow duplicate usernames only when passwords differ; reject identical username + password."""
+    stmt = select(User).where(User.username == username)
+    if exclude_user_id is not None:
+        stmt = stmt.where(User.id != exclude_user_id)
+    for existing in db.scalars(stmt).all():
+        if verify_password(password, existing.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with the same username and password already exists. Please change username or password.",
+            )
 
 
 def _member_to_out(m: Member) -> MemberOut:
@@ -181,11 +200,8 @@ def create_member(
             detail="Both username and password are required to create a member login.",
         )
     normalized_username = body.username.strip().lower() if body.username else None
-    if normalized_username and db.scalar(select(User.id).where(User.username == normalized_username)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Username '{normalized_username}' is already taken.",
-        )
+    if normalized_username and body.password:
+        _ensure_unique_credentials(db, normalized_username, body.password)
 
     member = Member(
         member_code=code,
@@ -355,12 +371,12 @@ def update_member(
     has_login = member.user is not None
 
     if member.user is not None:
+        target_username = normalized_username or member.user.username
+        if body.password:
+            _ensure_unique_credentials(db, target_username, body.password, exclude_user_id=member.user.id)
+        elif normalized_username and normalized_username != member.user.username and not member.user.password_hash.startswith("pbkdf2_sha256$"):
+            _ensure_unique_credentials(db, normalized_username, member.user.password_hash, exclude_user_id=member.user.id)
         if normalized_username and normalized_username != member.user.username:
-            if db.scalar(select(User.id).where(User.username == normalized_username)):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Username '{normalized_username}' is already taken.",
-                )
             member.user.username = normalized_username
             out_username = normalized_username
         if body.password:
@@ -373,11 +389,7 @@ def update_member(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Both username and password are required to create a member login.",
             )
-        if db.scalar(select(User.id).where(User.username == normalized_username)):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Username '{normalized_username}' is already taken.",
-            )
+        _ensure_unique_credentials(db, normalized_username, body.password)
         stored_pwd = hash_password(body.password)
         db.add(
             User(
@@ -505,11 +517,7 @@ def create_user_account(
     db: Annotated[Session, Depends(get_db)],
 ):
     normalized = body.username.strip().lower()
-    if db.scalar(select(User).where(User.username == normalized)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Username '{normalized}' already exists. Please use a different username.",
-        )
+    _ensure_unique_credentials(db, normalized, body.password)
 
     if body.role == "MEMBER":
         if body.member_id is None:
@@ -578,15 +586,14 @@ def update_user_account(
         user.phone = body.phone.strip() or None
 
     if not is_super_admin:
+        target_username = body.username.strip().lower() if body.username is not None else user.username
+        if body.password is not None and body.password.strip():
+            _ensure_unique_credentials(db, target_username, body.password, exclude_user_id=user_id)
+        elif body.username is not None and target_username != user.username and not user.password_hash.startswith("pbkdf2_sha256$"):
+            _ensure_unique_credentials(db, target_username, user.password_hash, exclude_user_id=user_id)
+
         if body.username is not None:
-            normalized = body.username.strip().lower()
-            existing = db.scalar(select(User).where(User.username == normalized, User.id != user_id))
-            if existing is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Username '{normalized}' already exists. Please use a different username.",
-                )
-            user.username = normalized
+            user.username = target_username
 
         if body.full_name is not None:
             user.full_name = body.full_name.strip() or None

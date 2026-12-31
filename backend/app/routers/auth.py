@@ -19,8 +19,9 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, db: Annotated[Session, Depends(get_db)]):
     normalized = body.username.strip().lower()
-    user = db.scalar(select(User).where(User.username == normalized))
-    if user is None or not verify_password(body.password, user.password_hash):
+    candidates = db.scalars(select(User).where(User.username == normalized)).all()
+    user = next((u for u in candidates if verify_password(body.password, u.password_hash)), None)
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password.",
