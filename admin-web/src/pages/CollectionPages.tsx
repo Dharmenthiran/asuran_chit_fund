@@ -3,6 +3,7 @@ import { MessageCircle, MessageSquare } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, formatINR, suggestNextCode } from '../api';
+import { PhotoCapturePad } from '../components/PhotoCapturePad';
 import { SignaturePad } from '../components/SignaturePad';
 import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, formatISTDate, formatISTTime, ReceiptPayload, sendPaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
 import { UserSummary } from '../types';
@@ -52,6 +53,7 @@ interface CollectionPayment {
   notes: string | null;
   received_by?: string | null;
   signature_data?: string | null;
+  proof_photo_data?: string | null;
   receipt_pdf_url?: string | null;
   status: 'CONFIRMED' | 'REVERSED';
   created_at: string;
@@ -860,6 +862,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
   const [notes, setNotes] = useState('');
   const [receivedBy, setReceivedBy] = useState('');
   const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [proofPhotoData, setProofPhotoData] = useState<string | null>(null);
 
   const load = () => {
     apiFetch<CollectionPayment[]>('/admin/collections/payments?status=CONFIRMED', token)
@@ -932,6 +935,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
     setNotes('');
     setReceivedBy(isStaffUser ? (currentUser?.full_name || currentUser?.username || '') : '');
     setSignatureData(null);
+    setProofPhotoData(null);
     setModalOpen(true);
   };
 
@@ -971,6 +975,10 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       setError('Receiver Signature is mandatory. Please sign before saving.');
       return;
     }
+    if (!proofPhotoData) {
+      setError('Proof Photo is mandatory. Please upload or capture a photo before saving.');
+      return;
+    }
     const matchedStaff = !isStaffUser
       ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanReceiver.toLowerCase())
       : currentUser;
@@ -989,6 +997,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
           received_by_user_id: matchedStaff?.id ?? null,
           received_by: cleanReceiver,
           signature_data: signatureData,
+          proof_photo_data: proofPhotoData,
         }),
       });
       setPayments((prev) => [created, ...prev]);
@@ -1039,6 +1048,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       remaining_amount: rem,
       received_by: p.received_by,
       signature_data: p.signature_data,
+      proof_photo_data: p.proof_photo_data,
       receipt_pdf_url: p.receipt_pdf_url,
     };
   };
@@ -1236,14 +1246,19 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   <td>{p.payment_method}</td>
                   <td className="num">{formatINR(p.amount)}</td>
                   <td>
-                    {p.signature_data ? (
-                      <div>
-                        <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
-                        {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
-                      </div>
-                    ) : (
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
-                    )}
+                    <div className="row-gap" style={{ alignItems: 'center' }}>
+                      {p.proof_photo_data && (
+                        <img src={p.proof_photo_data} alt="Proof" style={{ height: 26, width: 34, objectFit: 'cover', borderRadius: 4, border: '1px solid #cbd5e1' }} />
+                      )}
+                      {p.signature_data ? (
+                        <div>
+                          <img src={p.signature_data} alt="Signature" style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }} />
+                          {p.received_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{p.received_by}</div>}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.received_by || '—'}</span>
+                      )}
+                    </div>
                   </td>
                   <td>{p.notes ?? '—'}</td>
                   <td className="row-gap">
@@ -1304,8 +1319,15 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   <span>{p.receipt_number}</span>
                 </div>
                 {p.notes && <div style={{ fontSize: 12, marginBottom: 8 }}>{p.notes}</div>}
-                {(p.signature_data || p.received_by) && (
+                {(p.signature_data || p.proof_photo_data || p.received_by) && (
                   <div className="row-gap" style={{ marginBottom: 8, alignItems: 'center' }}>
+                    {p.proof_photo_data && (
+                      <img
+                        src={p.proof_photo_data}
+                        alt="Proof"
+                        style={{ height: 34, width: 44, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 4 }}
+                      />
+                    )}
                     {p.signature_data && (
                       <img
                         src={p.signature_data}
@@ -1451,6 +1473,11 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   )}
                 </div>
               </div>
+              <div style={{ marginBottom: 10 }}>
+                <label>Proof Photo (Cash / GPay / Receipt) *</label>
+                <PhotoCapturePad value={proofPhotoData} onChange={setProofPhotoData} />
+              </div>
+
               <div style={{ marginBottom: 10 }}>
                 <label>Receiver Signature *</label>
                 <SignaturePad value={signatureData} onChange={setSignatureData} height={105} />

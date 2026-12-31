@@ -28,6 +28,7 @@ class PreDepositCreate(BaseModel):
     given_by_user_id: Optional[int] = None
     given_by: Optional[str] = Field(default=None, max_length=120)
     signature_data: Optional[str] = Field(default=None, max_length=150000)
+    proof_photo_data: Optional[str] = Field(default=None, max_length=350000)
 
 
 def _pre_deposit_dict(pd: PreDeposit) -> dict:
@@ -48,6 +49,7 @@ def _pre_deposit_dict(pd: PreDeposit) -> dict:
         "given_by_user_id": pd.given_by_user_id,
         "given_by": pd.given_by,
         "signature_data": pd.signature_data,
+        "proof_photo_data": pd.proof_photo_data,
         "created_at": pd.created_at.isoformat(),
     }
 
@@ -186,6 +188,7 @@ def create_pre_deposit(
         given_by_user_id=giver_user_id,
         given_by=giver_name,
         signature_data=body.signature_data if body.signature_data else None,
+        proof_photo_data=body.proof_photo_data if body.proof_photo_data else None,
         created_by=admin.id,
     )
     db.add(pd)
@@ -216,6 +219,7 @@ def create_pre_deposit(
         "given_by_user_id": pd.given_by_user_id,
         "given_by": pd.given_by,
         "signature_data": pd.signature_data,
+        "proof_photo_data": pd.proof_photo_data,
         "created_at": pd.created_at.isoformat(),
     }
 

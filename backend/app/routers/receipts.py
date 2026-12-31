@@ -121,6 +121,7 @@ def _render_receipt_pdf_bytes(
     notes: Optional[str],
     received_by: Optional[str],
     signature_data: Optional[str],
+    proof_photo_data: Optional[str] = None,
 ) -> bytes:
     w, h = 920, 1240
     img = Image.new("RGB", (w, h), "#ffffff")
@@ -208,8 +209,18 @@ def _render_receipt_pdf_bytes(
         draw.text((w // 2 + 48, amt_top + 18), "REMAINING BALANCE", fill="#1e40af", font=font_amt_lbl)
         draw.text((w // 2 + 48, amt_top + 48), _fmt_inr(remaining), fill="#b45309", font=font_amt_val)
 
-    # Signature section
+    # Proof Photo (left) & Signature (right) section
     sig_top = amt_top + amt_h + 36
+    if proof_photo_data:
+        draw.rounded_rectangle([52, sig_top, 430, sig_top + 185], radius=10, fill="#ffffff", outline="#cbd5e1", width=2)
+        draw.text((70, sig_top + 14), "Payment Proof Photo", fill="#475569", font=font_amt_lbl)
+        photo_img = _decode_signature_image(proof_photo_data)
+        if photo_img is not None:
+            photo_img.thumbnail((340, 125))
+            p_bg = Image.new("RGB", photo_img.size, "#ffffff")
+            p_bg.paste(photo_img, mask=photo_img.split()[3] if photo_img.mode == "RGBA" else None)
+            img.paste(p_bg, (70, sig_top + 44))
+
     draw.rounded_rectangle([w - 412, sig_top, w - 52, sig_top + 185], radius=10, fill="#ffffff", outline="#cbd5e1", width=2)
     draw.text((w - 392, sig_top + 14), "Receiver Signature", fill="#475569", font=font_amt_lbl)
 
@@ -268,6 +279,7 @@ def get_receipt_pdf(
             notes=p.notes,
             received_by=p.received_by,
             signature_data=p.signature_data,
+            proof_photo_data=p.proof_photo_data,
         )
         filename = f"{_safe_filename(member_name_str)}_{p.receipt_number}.pdf"
     else:
@@ -302,6 +314,7 @@ def get_receipt_pdf(
             notes=cp.notes,
             received_by=cp.received_by,
             signature_data=cp.signature_data,
+            proof_photo_data=cp.proof_photo_data,
         )
         filename = f"{_safe_filename(member_name_str)}_{cp.receipt_number}.pdf"
 

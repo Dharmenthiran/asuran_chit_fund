@@ -57,6 +57,7 @@ class CollectionPaymentCreate(BaseModel):
     received_by_user_id: Optional[int] = None
     received_by: Optional[str] = Field(default=None, max_length=120)
     signature_data: Optional[str] = Field(default=None, max_length=150000)
+    proof_photo_data: Optional[str] = Field(default=None, max_length=350000)
 
 
 class CollectionPaymentNotesUpdate(BaseModel):
@@ -98,6 +99,7 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "received_by_user_id": p.received_by_user_id,
         "received_by": p.received_by,
         "signature_data": p.signature_data,
+        "proof_photo_data": p.proof_photo_data,
         "receipt_pdf_url": build_receipt_pdf_path("collection", p.id),
         "status": p.status,
         "reversal_reason": p.reversal_reason,
@@ -555,6 +557,7 @@ def record_collection_payment(
         received_by_user_id=receiver_user_id,
         received_by=receiver_name,
         signature_data=body.signature_data if body.signature_data else None,
+        proof_photo_data=body.proof_photo_data if body.proof_photo_data else None,
         status="CONFIRMED",
         created_by=admin.id,
     )

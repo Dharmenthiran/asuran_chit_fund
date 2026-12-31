@@ -16,6 +16,7 @@ export interface ReceiptPayload {
   remaining_amount?: string | null;
   received_by?: string | null;
   signature_data?: string | null;
+  proof_photo_data?: string | null;
   receipt_pdf_url?: string | null;
 }
 
@@ -142,20 +143,29 @@ export function buildReceiptPdfDoc(data: ReceiptPayload, logoDataUrl: string | n
 
   if (data.signature_data) {
     try {
-      doc.addImage(data.signature_data, 'PNG', 36, y, 160, 52);
-      y += 60;
+      doc.addImage(data.signature_data, 'PNG', 36, y, 150, 50);
     } catch {
       doc.setFont('helvetica', 'italic');
       doc.text('(Signature attached)', 36, y + 16);
-      y += 28;
     }
   } else {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(130);
     doc.text('— Not signed —', 36, y + 16);
     doc.setTextColor(0);
-    y += 28;
   }
+
+  if (data.proof_photo_data) {
+    try {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text('Payment Proof Photo:', pageW / 2 + 12, y - 8);
+      doc.addImage(data.proof_photo_data, 'JPEG', pageW / 2 + 12, y, 120, 62);
+    } catch {
+      // ignore invalid image
+    }
+  }
+  y += 66;
 
   doc.setFontSize(8.5);
   doc.setTextColor(120);

@@ -43,6 +43,7 @@ def _payment_to_out(p: Payment) -> PaymentOut:
         received_by_user_id=p.received_by_user_id,
         received_by=p.received_by,
         signature_data=p.signature_data,
+        proof_photo_data=p.proof_photo_data,
         receipt_pdf_url=build_receipt_pdf_path("chit", p.id),
         created_by=p.created_by,
         created_at=p.created_at,
@@ -257,6 +258,7 @@ def record_payment(
         received_by_user_id=receiver_user_id,
         received_by=receiver_name,
         signature_data=body.signature_data if body.signature_data else None,
+        proof_photo_data=body.proof_photo_data if body.proof_photo_data else None,
         created_by=admin.id,
     )
     db.add(payment)
@@ -301,6 +303,7 @@ def record_payment(
         received_by_user_id=payment.received_by_user_id,
         received_by=payment.received_by,
         signature_data=payment.signature_data,
+        proof_photo_data=payment.proof_photo_data,
         receipt_pdf_url=build_receipt_pdf_path("chit", payment.id),
         created_by=payment.created_by,
         created_at=payment.created_at,

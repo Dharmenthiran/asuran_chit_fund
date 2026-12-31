@@ -70,6 +70,7 @@ export interface Payment {
   received_by_user_id?: number | null;
   received_by?: string | null;
   signature_data?: string | null;
+  proof_photo_data?: string | null;
   receipt_pdf_url?: string | null;
   created_at: string;
 }

@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { apiFetch, formatINR } from '../api';
+import { PhotoCapturePad } from '../components/PhotoCapturePad';
 import { SignaturePad } from '../components/SignaturePad';
 import { formatISTDate, formatISTTime } from '../utils/receiptPdf';
 import { ChitFund, UserSummary } from '../types';
@@ -21,6 +22,7 @@ interface PreDepositRecord {
   given_by_user_id?: number | null;
   given_by?: string | null;
   signature_data?: string | null;
+  proof_photo_data?: string | null;
   created_at: string;
 }
 
@@ -59,6 +61,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
   const [notes, setNotes] = useState('');
   const [givenBy, setGivenBy] = useState('');
   const [signatureData, setSignatureData] = useState<string | null>(null);
+  const [proofPhotoData, setProofPhotoData] = useState<string | null>(null);
 
   const load = () => {
     apiFetch<PreDepositRecord[]>('/admin/pre-deposits', token)
@@ -106,6 +109,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
     setNotes('');
     setGivenBy(isStaffUser ? (currentUser?.full_name || currentUser?.username || '') : '');
     setSignatureData(null);
+    setProofPhotoData(null);
     setModalOpen(true);
   };
 
@@ -161,6 +165,10 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
       setError('Signature is mandatory. Please sign before saving.');
       return;
     }
+    if (!proofPhotoData) {
+      setError('Proof Photo is mandatory. Please upload or capture a photo before saving.');
+      return;
+    }
     const matchedStaff = !isStaffUser
       ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanGivenBy.toLowerCase())
       : currentUser;
@@ -185,6 +193,7 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
           given_by_user_id: matchedStaff?.id ?? null,
           given_by: cleanGivenBy,
           signature_data: signatureData,
+          proof_photo_data: proofPhotoData,
         }),
       });
       setRecords((prev) => [created, ...prev]);
@@ -277,18 +286,23 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
                   <td>{r.payment_method}</td>
                   <td className="num"><strong>{formatINR(r.amount)}</strong></td>
                   <td>
-                    {r.signature_data ? (
-                      <div>
-                        <img
-                          src={r.signature_data}
-                          alt="Signature"
-                          style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
-                        />
-                        {r.given_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.given_by}</div>}
-                      </div>
-                    ) : (
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r.given_by || '—'}</span>
-                    )}
+                    <div className="row-gap" style={{ alignItems: 'center' }}>
+                      {r.proof_photo_data && (
+                        <img src={r.proof_photo_data} alt="Proof" style={{ height: 26, width: 34, objectFit: 'cover', borderRadius: 4, border: '1px solid #cbd5e1' }} />
+                      )}
+                      {r.signature_data ? (
+                        <div>
+                          <img
+                            src={r.signature_data}
+                            alt="Signature"
+                            style={{ height: 26, maxWidth: 80, objectFit: 'contain', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 4 }}
+                          />
+                          {r.given_by && <div style={{ fontSize: 11, color: 'var(--muted)' }}>{r.given_by}</div>}
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{r.given_by || '—'}</span>
+                      )}
+                    </div>
                   </td>
                   <td>{r.notes ?? '—'}</td>
                   <td>
@@ -319,8 +333,15 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
                   <span>{r.receipt_number}</span>
                 </div>
                 {r.notes && <div style={{ fontSize: 12, marginBottom: 8 }}>{r.notes}</div>}
-                {(r.signature_data || r.given_by) && (
+                {(r.signature_data || r.proof_photo_data || r.given_by) && (
                   <div className="row-gap" style={{ marginBottom: 8, alignItems: 'center' }}>
+                    {r.proof_photo_data && (
+                      <img
+                        src={r.proof_photo_data}
+                        alt="Proof"
+                        style={{ height: 34, width: 44, objectFit: 'cover', border: '1px solid #cbd5e1', borderRadius: 4 }}
+                      />
+                    )}
                     {r.signature_data && (
                       <img
                         src={r.signature_data}
@@ -456,6 +477,11 @@ export function PreDepositsPage({ token, currentUser }: { token: string; current
                   <label>Notes</label>
                   <input placeholder="Optional notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
                 </div>
+              </div>
+
+              <div style={{ marginBottom: 10 }}>
+                <label>Proof Photo (Cash / GPay / Receipt) *</label>
+                <PhotoCapturePad value={proofPhotoData} onChange={setProofPhotoData} />
               </div>
 
               <div style={{ marginBottom: 10 }}>

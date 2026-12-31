@@ -232,6 +232,7 @@ class Payment(Base):
     )
     received_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     signature_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    proof_photo_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -335,6 +336,7 @@ class CollectionPayment(Base):
     )
     received_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     signature_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    proof_photo_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="CONFIRMED")
     reversal_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     reversed_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -368,6 +370,7 @@ class PreDeposit(Base):
     )
     given_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     signature_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    proof_photo_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
