@@ -179,57 +179,25 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     .join('\n');
 }
 
-export async function sharePaymentReceiptWhatsApp(
-  data: ReceiptPayload,
-  preferredPhone?: string | null,
-  label = 'Member',
-): Promise<{ message: string; needsTapToShare?: boolean }> {
-  const phone10 = to10Digits(preferredPhone ?? data.member_phone ?? data.admin_phone);
-  const summary = buildReceiptSummaryText(data);
-
-  // Build PDF synchronously using preloaded logo so navigator.share keeps the user gesture
-  const doc = buildReceiptPdfDoc(data, _cachedLogoDataUrl);
-  const blob = doc.output('blob');
-  const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
-
-  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({
-        title: `Receipt ${data.receipt_number}`,
-        text: summary,
-        files: [file],
-      });
-      return {
-        message: `Sent PDF & text via WhatsApp${phone10 ? ` (${label}: +91 ${phone10})` : ''}.`,
-      };
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        return { message: 'WhatsApp share cancelled.' };
-      }
-      // Browser blocked navigator.share after async API call; offer 1-tap button
-      return {
-        message: `Tap "Send WhatsApp (PDF + Text)" below to attach ${data.receipt_number}.pdf.`,
-        needsTapToShare: true,
-      };
-    }
-  }
-
-  if (phone10) {
-    window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    return {
-      message: `Opened WhatsApp for ${label} (+91 ${phone10}). (Desktop browsers only support text via wa.me; use Mobile to share PDF directly.)`,
-    };
-  }
-  return { message: `No 10-digit WhatsApp number set for ${label}.` };
-}
-
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<{ message: string; needsTapToShare?: boolean }> {
   const adminPhone10 = to10Digits(data.admin_phone);
   const memberPhone10 = to10Digits(data.member_phone);
-  return sharePaymentReceiptWhatsApp(
-    data,
-    adminPhone10 || memberPhone10,
-    adminPhone10 ? 'Admin' : 'Member',
-  );
+  const summary = buildReceiptSummaryText(data);
+
+  if (adminPhone10) {
+    const opened = window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    if (opened) {
+      return { message: `Opened Admin WhatsApp chat (+91 ${adminPhone10}).` };
+    }
+    return {
+      message: `Tap "Open Admin WhatsApp (+91 ${adminPhone10})" below to send to Admin.`,
+      needsTapToShare: true,
+    };
+  }
+  if (memberPhone10) {
+    window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    return { message: `Admin phone not set — opened Member WhatsApp (+91 ${memberPhone10}).` };
+  }
+  return { message: 'Set Admin phone number on Users page to open Admin WhatsApp.' };
 }
 
