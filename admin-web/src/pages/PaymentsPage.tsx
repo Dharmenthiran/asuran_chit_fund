@@ -3,7 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, sendReceiptToPhone } from '../utils/receiptPdf';
+import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -297,6 +297,10 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
       setError('Receiver Name is mandatory.');
       return;
     }
+    if (!signatureData) {
+      setError('Receiver Signature is mandatory. Please sign before saving.');
+      return;
+    }
     const matchedStaff = !isStaffUser
       ? staffUsers.find((u) => (u.full_name || u.username).toLowerCase() === cleanReceiver.toLowerCase())
       : currentUser;
@@ -474,33 +478,46 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
         </div>
       </div>
 
-      {lastRecorded && (
-        <div className="alert alert-info row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
-          <span>
-            Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
-          </span>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), toReceiptPayload(lastRecorded).member_phone, 'Member'))}
-            >
-              Send to Member WhatsApp
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={async () => setMsg(await sendReceiptToPhone(toReceiptPayload(lastRecorded), adminPhone, 'Admin'))}
-            >
-              Send to Admin WhatsApp {adminPhone ? `(${adminPhone})` : ''}
-            </button>
-            <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(toReceiptPayload(lastRecorded))}>
-              Download Receipt PDF
-            </button>
-            <button type="button" className="btn" onClick={() => setLastRecorded(null)}>Dismiss</button>
+      {lastRecorded && (() => {
+        const rp = toReceiptPayload(lastRecorded);
+        const memWa = buildWhatsAppHref(rp, rp.member_phone);
+        const memSms = buildSmsHref(rp, rp.member_phone);
+        const admWa = buildWhatsAppHref(rp, adminPhone);
+        const admSms = buildSmsHref(rp, adminPhone);
+        return (
+          <div className="alert alert-info row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <span>
+              Receipt ready for <strong>{lastRecorded.member_name}</strong> ({lastRecorded.receipt_number}) — {formatINR(lastRecorded.amount)}
+            </span>
+            <div className="row-gap" style={{ flexWrap: 'wrap' }}>
+              {memWa && (
+                <a className="btn btn-primary" href={memWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+                  Member WhatsApp
+                </a>
+              )}
+              {memSms && (
+                <a className="btn" href={memSms} style={{ textDecoration: 'none' }}>
+                  Member SMS
+                </a>
+              )}
+              {admWa && (
+                <a className="btn btn-primary" href={admWa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+                  Admin WhatsApp ({adminPhone})
+                </a>
+              )}
+              {admSms && (
+                <a className="btn" href={admSms} style={{ textDecoration: 'none' }}>
+                  Admin SMS
+                </a>
+              )}
+              <button type="button" className="btn" onClick={() => downloadPaymentReceiptPdf(rp)}>
+                Download Receipt PDF
+              </button>
+              <button type="button" className="btn" onClick={() => setLastRecorded(null)}>Dismiss</button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {tab === 'photo' && (
         <div className="card">
@@ -936,7 +953,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
               </div>
 
               <div style={{ marginBottom: 14 }}>
-                <label>Receiver Signature</label>
+                <label>Receiver Signature *</label>
                 <SignaturePad value={signatureData} onChange={setSignatureData} />
               </div>
 
