@@ -395,8 +395,8 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
   };
 
   const handleSendWhatsApp = async (p: Payment) => {
-    const statusText = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
-    setMsg(statusText);
+    const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(p));
+    setMsg(res.message);
   };
 
   const onSelectPhotoFund = async (fid: string) => {

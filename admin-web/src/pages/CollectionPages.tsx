@@ -386,25 +386,6 @@ export function CollectionMembersPage({ token }: { token: string }) {
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
-      {pendingSharePayment && (
-        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={async () => {
-                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
-                setMsg(res.message);
-                if (!res.needsTapToShare) setPendingSharePayment(null);
-              }}
-            >
-              Send WhatsApp (PDF + Text)
-            </button>
-            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
-          </div>
-        </div>
-      )}
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 14 }}>
@@ -635,25 +616,6 @@ export function CollectionPlansPage({ token }: { token: string }) {
     <div>
       {!modalOpen && error && <div className="alert alert-error">{error}</div>}
       {msg && <div className="alert alert-info">{msg}</div>}
-      {pendingSharePayment && (
-        <div className="alert alert-info row-between" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-          <span>Tap to send <strong>{pendingSharePayment.receipt_number}.pdf</strong> + text via WhatsApp:</span>
-          <div className="row-gap">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={async () => {
-                const res = await sendPaymentReceiptWhatsApp(toReceiptPayload(pendingSharePayment));
-                setMsg(res.message);
-                if (!res.needsTapToShare) setPendingSharePayment(null);
-              }}
-            >
-              Send WhatsApp (PDF + Text)
-            </button>
-            <button type="button" className="btn" onClick={() => setPendingSharePayment(null)}>Close</button>
-          </div>
-        </div>
-      )}
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
