@@ -835,14 +835,14 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row-between" style={{ marginBottom: 14 }}>
+          <div className="modal-card compact-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>Record Payment</h3>
               <button className="btn" type="button" onClick={() => setModalOpen(false)}>Close</button>
             </div>
             {error && <div className="alert alert-error">{error}</div>}
             <form onSubmit={handleRecordPayment}>
-              <div className="form-grid">
+              <div className="compact-grid">
                 <div>
                   <label>Search Member</label>
                   <input
@@ -939,7 +939,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                 </div>
               )}
 
-              <div className="form-grid">
+              <div className="compact-grid">
                 <div>
                   <label>Actual Amount Received (₹) *</label>
                   <input
@@ -996,9 +996,9 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                 </div>
               </div>
 
-              <div style={{ marginBottom: 14 }}>
+              <div style={{ marginBottom: 10 }}>
                 <label>Receiver Signature *</label>
-                <SignaturePad value={signatureData} onChange={setSignatureData} />
+                <SignaturePad value={signatureData} onChange={setSignatureData} height={84} />
               </div>
 
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>

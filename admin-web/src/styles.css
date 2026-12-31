@@ -233,6 +233,25 @@ th { font-size: 12px; color: var(--muted); text-transform: uppercase; background
   padding: 22px 24px;
   box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
 }
+.modal-card.compact-modal {
+  max-width: 760px;
+  padding: 14px 18px;
+}
+.compact-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin-bottom: 10px;
+}
+.compact-grid label {
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.compact-modal input,
+.compact-modal select {
+  padding: 6px 9px;
+  font-size: 13px;
+}
 .fund-check-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -340,6 +359,8 @@ th { font-size: 12px; color: var(--muted); text-transform: uppercase; background
   .mobile-actions-bar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .mobile-actions-bar .btn { justify-content: center; width: 100%; }
   .modal-card { padding: 16px; max-width: 96vw; }
+  .modal-card.compact-modal { padding: 12px 14px; }
+  .compact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-bottom: 8px; }
   .desktop-only-table { display: none; }
   .mobile-only-cards { display: block; }
   table { display: block; overflow-x: auto; white-space: nowrap; }

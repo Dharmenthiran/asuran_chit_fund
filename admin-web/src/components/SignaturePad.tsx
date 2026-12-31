@@ -3,9 +3,10 @@ import { PointerEvent, useEffect, useRef, useState } from 'react';
 interface SignaturePadProps {
   value: string | null;
   onChange: (dataUrl: string | null) => void;
+  height?: number;
 }
 
-export function SignaturePad({ value, onChange }: SignaturePadProps) {
+export function SignaturePad({ value, onChange, height = 120 }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
   const hasInkRef = useRef(false);
@@ -104,7 +105,7 @@ export function SignaturePad({ value, onChange }: SignaturePadProps) {
         onPointerCancel={finishStroke}
         style={{
           width: '100%',
-          height: 120,
+          height,
           border: '1px dashed var(--border, #cbd5e1)',
           borderRadius: 8,
           background: '#fff',

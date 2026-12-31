@@ -1362,14 +1362,14 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
 
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="row-between" style={{ marginBottom: 14 }}>
+          <div className="modal-card compact-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between" style={{ marginBottom: 10 }}>
               <h3 style={{ margin: 0 }}>Record Collection Payment</h3>
               <button className="btn" type="button" onClick={() => setModalOpen(false)}>Close</button>
             </div>
             {error && <div className="alert alert-error">{error}</div>}
             <form onSubmit={handleRecord}>
-              <div className="form-grid">
+              <div className="compact-grid">
                 <div>
                   <label>Search Member</label>
                   <input placeholder="Filter name, code, phone..." value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} />
@@ -1451,9 +1451,9 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
                   )}
                 </div>
               </div>
-              <div style={{ marginBottom: 14 }}>
+              <div style={{ marginBottom: 10 }}>
                 <label>Receiver Signature *</label>
-                <SignaturePad value={signatureData} onChange={setSignatureData} />
+                <SignaturePad value={signatureData} onChange={setSignatureData} height={84} />
               </div>
               <div className="row-gap" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" type="button" onClick={() => setModalOpen(false)}>Cancel</button>
