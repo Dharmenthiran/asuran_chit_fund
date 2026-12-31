@@ -227,6 +227,7 @@ class PaymentOut(BaseModel):
     received_by_user_id: Optional[int] = None
     received_by: Optional[str] = None
     signature_data: Optional[str] = None
+    receipt_pdf_url: Optional[str] = None
     created_by: int
     created_at: datetime
 

@@ -391,6 +391,7 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
       notes: p.notes,
       received_by: p.received_by,
       signature_data: p.signature_data,
+      receipt_pdf_url: p.receipt_pdf_url,
     };
   };
 

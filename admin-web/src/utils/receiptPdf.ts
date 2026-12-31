@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { formatINR } from '../api';
+import { formatINR, getApiBase } from '../api';
 
 export interface ReceiptPayload {
   receipt_number: string;
@@ -16,6 +16,7 @@ export interface ReceiptPayload {
   remaining_amount?: string | null;
   received_by?: string | null;
   signature_data?: string | null;
+  receipt_pdf_url?: string | null;
 }
 
 let _cachedLogoDataUrl: string | null = null;
@@ -163,6 +164,9 @@ export function buildSmsHref(data: ReceiptPayload, rawPhone?: string | null): st
 }
 
 export function buildReceiptSummaryText(data: ReceiptPayload): string {
+  const fullPdfUrl = data.receipt_pdf_url
+    ? (data.receipt_pdf_url.startsWith('http') ? data.receipt_pdf_url : `${getApiBase()}${data.receipt_pdf_url}`)
+    : null;
   return [
     '*Asuran Chits Private Limited — Payment Receipt*',
     `Receipt: ${data.receipt_number}`,
@@ -174,6 +178,7 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
       : null,
     `Date: ${data.payment_date}`,
     data.received_by ? `Received By: ${data.received_by}` : null,
+    fullPdfUrl ? `Receipt PDF: ${fullPdfUrl}` : null,
   ]
     .filter(Boolean)
     .join('\n');

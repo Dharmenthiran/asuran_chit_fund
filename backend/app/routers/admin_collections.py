@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.deps import require_admin
 from app.models import CollectionMember, CollectionPayment, CollectionPlan, User
+from app.routers.receipts import build_receipt_pdf_path
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/admin/collections", tags=["Admin - Collection Module"])
@@ -97,6 +98,7 @@ def _payment_dict(p: CollectionPayment) -> dict:
         "received_by_user_id": p.received_by_user_id,
         "received_by": p.received_by,
         "signature_data": p.signature_data,
+        "receipt_pdf_url": build_receipt_pdf_path("collection", p.id),
         "status": p.status,
         "reversal_reason": p.reversal_reason,
         "created_at": p.created_at.isoformat(),

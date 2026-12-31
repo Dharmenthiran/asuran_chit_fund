@@ -52,6 +52,7 @@ interface CollectionPayment {
   notes: string | null;
   received_by?: string | null;
   signature_data?: string | null;
+  receipt_pdf_url?: string | null;
   status: 'CONFIRMED' | 'REVERSED';
   created_at: string;
 }
@@ -1038,6 +1039,7 @@ export function CollectionPaymentsPage({ token, currentUser }: { token: string; 
       remaining_amount: rem,
       received_by: p.received_by,
       signature_data: p.signature_data,
+      receipt_pdf_url: p.receipt_pdf_url,
     };
   };
 

@@ -21,6 +21,7 @@ from app.routers import (
     admin_reports,
     auth,
     member_portal,
+    receipts,
 )
 from app.security import hash_password
 
@@ -96,4 +97,5 @@ app.include_router(admin_imports.router)
 app.include_router(admin_reports.router)
 app.include_router(admin_collections.router)
 app.include_router(member_portal.router)
+app.include_router(receipts.router)
 

@@ -15,6 +15,7 @@ from app.models import ChitFund, FundInstallment, FundMember, Member, Payment, U
 from app.schemas import PaymentCreate, PaymentOut, PaymentReverseRequest
 from app.services.audit import record_audit
 from app.services.finance import compute_installment_status, generate_receipt_number
+from app.routers.receipts import build_receipt_pdf_path
 
 router = APIRouter(prefix="/admin/payments", tags=["Admin - Payments"])
 
@@ -42,6 +43,7 @@ def _payment_to_out(p: Payment) -> PaymentOut:
         received_by_user_id=p.received_by_user_id,
         received_by=p.received_by,
         signature_data=p.signature_data,
+        receipt_pdf_url=build_receipt_pdf_path("chit", p.id),
         created_by=p.created_by,
         created_at=p.created_at,
     )
@@ -299,6 +301,7 @@ def record_payment(
         received_by_user_id=payment.received_by_user_id,
         received_by=payment.received_by,
         signature_data=payment.signature_data,
+        receipt_pdf_url=build_receipt_pdf_path("chit", payment.id),
         created_by=payment.created_by,
         created_at=payment.created_at,
     )
