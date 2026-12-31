@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { apiFetch, fetchPrivateImageUrl, formatINR } from '../api';
 import { SignaturePad } from '../components/SignaturePad';
-import { buildSmsHref, buildWhatsAppHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp } from '../utils/receiptPdf';
+import { buildSmsHref, downloadPaymentReceiptPdf, ReceiptPayload, sendPaymentReceiptWhatsApp, sharePaymentReceiptWhatsApp, to10Digits } from '../utils/receiptPdf';
 import { ChitFund, Installment, Member, Payment, UserSummary } from '../types';
 
 interface LedgerReviewRow {
@@ -691,27 +691,26 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                   <td className="row-gap">
                     {(() => {
                       const rp = toReceiptPayload(p);
-                      const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                      const hasPhone = Boolean(to10Digits(rp.member_phone));
                       const smsHref = buildSmsHref(rp, rp.member_phone);
                       return (
                         <>
-                          {waHref && (
-                            <a
+                          {hasPhone && (
+                            <button
+                              type="button"
                               className="btn btn-primary"
-                              href={waHref}
-                              target="_blank"
-                              rel="noreferrer"
-                              title="Send Member WhatsApp"
+                              title="Send Member WhatsApp (PDF + Text)"
                               style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
+                              onClick={async () => setMsg(await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member'))}
                             >
                               <MessageCircle size={15} />
-                            </a>
+                            </button>
                           )}
                           {smsHref && (
                             <a
                               className="btn"
                               href={smsHref}
-                              title="Send Member SMS"
+                              title="Send Member SMS (Text)"
                               style={{ padding: '5px 8px', display: 'inline-flex', alignItems: 'center' }}
                             >
                               <MessageSquare size={15} />
@@ -767,27 +766,26 @@ export function PaymentsPage({ token, currentUser }: { token: string; currentUse
                 <div className="row-gap">
                   {(() => {
                     const rp = toReceiptPayload(p);
-                    const waHref = buildWhatsAppHref(rp, rp.member_phone);
+                    const hasPhone = Boolean(to10Digits(rp.member_phone));
                     const smsHref = buildSmsHref(rp, rp.member_phone);
                     return (
                       <>
-                        {waHref && (
-                          <a
+                        {hasPhone && (
+                          <button
+                            type="button"
                             className="btn btn-primary"
-                            href={waHref}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Send Member WhatsApp"
+                            title="Send Member WhatsApp (PDF + Text)"
                             style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+                            onClick={async () => setMsg(await sharePaymentReceiptWhatsApp(rp, rp.member_phone, 'Member'))}
                           >
                             <MessageCircle size={16} />
-                          </a>
+                          </button>
                         )}
                         {smsHref && (
                           <a
                             className="btn"
                             href={smsHref}
-                            title="Send Member SMS"
+                            title="Send Member SMS (Text)"
                             style={{ padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
                           >
                             <MessageSquare size={16} />

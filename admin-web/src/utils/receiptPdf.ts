@@ -175,19 +175,46 @@ export function buildReceiptSummaryText(data: ReceiptPayload): string {
     .join('\n');
 }
 
+export async function sharePaymentReceiptWhatsApp(
+  data: ReceiptPayload,
+  preferredPhone?: string | null,
+  label = 'Member',
+): Promise<string> {
+  const phone10 = to10Digits(preferredPhone ?? data.member_phone ?? data.admin_phone);
+  const summary = buildReceiptSummaryText(data);
+
+  const logo = await getLogoDataUrl();
+  const doc = buildReceiptPdfDoc(data, logo);
+  const blob = doc.output('blob');
+  const file = new File([blob], `${data.receipt_number}.pdf`, { type: 'application/pdf' });
+
+  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        title: `Receipt ${data.receipt_number}`,
+        text: summary,
+        files: [file],
+      });
+      return `Sent PDF & text via WhatsApp${phone10 ? ` (${label}: +91 ${phone10})` : ''}.`;
+    } catch {
+      // Fall through to wa.me text link if share cancelled or unsupported
+    }
+  }
+
+  if (phone10) {
+    window.open(`https://wa.me/91${phone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
+    return `Opened WhatsApp for ${label} (+91 ${phone10}).`;
+  }
+  return `No 10-digit WhatsApp number set for ${label}.`;
+}
+
 export async function sendPaymentReceiptWhatsApp(data: ReceiptPayload): Promise<string> {
   const adminPhone10 = to10Digits(data.admin_phone);
   const memberPhone10 = to10Digits(data.member_phone);
-  const summary = buildReceiptSummaryText(data);
-
-  if (adminPhone10) {
-    window.open(`https://wa.me/91${adminPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    return `Opened Admin WhatsApp chat (+91 ${adminPhone10}).`;
-  }
-  if (memberPhone10) {
-    window.open(`https://wa.me/91${memberPhone10}?text=${encodeURIComponent(summary)}`, '_blank', 'noopener');
-    return `Admin phone not set — opened Member WhatsApp (+91 ${memberPhone10}).`;
-  }
-  return 'Set Admin phone number on Users page to open Admin WhatsApp.';
+  return sharePaymentReceiptWhatsApp(
+    data,
+    adminPhone10 || memberPhone10,
+    adminPhone10 ? 'Admin' : 'Member',
+  );
 }
 
