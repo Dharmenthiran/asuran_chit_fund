@@ -232,12 +232,16 @@ export function DashboardPage({ token }: { token: string }) {
                 const sentAt = sentMap[getReminderKey(r)];
                 return (
                   <div key={r.member_id} className="mobile-list-card">
-                    <div className="mobile-list-top">
-                      <span className="mobile-list-title">{r.member_name}</span>
+                    <div
+                      className="mobile-list-top"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedReminder(r)}
+                    >
+                      <span className="mobile-list-title">{r.member_code} — {r.member_name}</span>
                       <span className="mobile-list-amount">{formatINR(r.total_due_amount)}</span>
                     </div>
                     <div className="mobile-list-meta" style={{ marginBottom: 6 }}>
-                      <span>{r.member_code} · {r.member_phone}</span>
+                      <span>{r.member_phone} · {r.pending_funds_count} {r.pending_funds_count === 1 ? 'Chit' : 'Chits'}</span>
                       {sentAt ? (
                         <span className="badge badge-blue">Sent ({sentAt}) · Not Received</span>
                       ) : (
@@ -246,13 +250,21 @@ export function DashboardPage({ token }: { token: string }) {
                         </span>
                       )}
                     </div>
+                    <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 8 }}>
+                      {r.funds.map((f) => (
+                        <div key={`${f.fund_id}-${f.month_number}`} className="row-between" style={{ padding: '2px 0' }}>
+                          <span>{f.fund_code} (M{f.month_number})</span>
+                          <strong>{formatINR(f.due_amount)}</strong>
+                        </div>
+                      ))}
+                    </div>
                     <div className="row-gap" style={{ flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn"
                         onClick={() => setSelectedReminder(r)}
                       >
-                        {r.pending_funds_count} {r.pending_funds_count === 1 ? 'Chit' : 'Chits'} Details
+                        View Popup ({r.pending_funds_count})
                       </button>
                       {p10 && (
                         <>
